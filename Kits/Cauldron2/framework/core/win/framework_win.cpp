@@ -344,7 +344,8 @@ namespace cauldron
     int32_t FrameworkInternal::Run()
     {
         // Show the window if needed
-        ShowWindow(m_WindowHandle, m_CmdShow);
+        // (foveaed lab, "RunInBackground": minimized and never active, so the user's keyboard and mouse never reach it)
+        ShowWindow(m_WindowHandle, m_pFramework->m_Config.RunInBackground ? SW_SHOWMINNOACTIVE : m_CmdShow);
 
         // Init presentation mode
         m_PresentationMode = m_pFramework->m_Config.Fullscreen ? PRESENTATIONMODE_BORDERLESS_FULLSCREEN : PRESENTATIONMODE_WINDOWED;
