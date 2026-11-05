@@ -155,7 +155,10 @@ namespace cauldron
     void InputManagerInternal::PollInputStates()
     {
         // Don't poll input if we are not active
-        if (GetForegroundWindow() != GetFramework()->GetImpl()->GetHWND())
+        // (foveaed lab, "RunInBackground": poll anyway. The keyboard and mouse buttons come from GetKeyState, the window
+        // thread's own key state, which other programs' input does not reach; the game pad's state is global, so it stays unread.)
+        const bool foreground = GetForegroundWindow() == GetFramework()->GetImpl()->GetHWND();
+        if (!foreground && !GetConfig()->RunInBackground)
             return;
 
         // Use last frame information to calculate deltas and button release states
@@ -236,7 +239,9 @@ namespace cauldron
         // NOTE: we may need to also check if UI hijacks controller input at some point in the future
         // Poll to see if any controllers are attached (note, always poll input '0')
         XINPUT_STATE    controllerState;
-        if (XInputGetState(0, &controllerState) == ERROR_SUCCESS)
+        if (!foreground)
+            m_InputStateRep[m_CurrentStateID].GamePad = { 0 }; // foveaed lab, "RunInBackground": no game pad while not in front
+        else if (XInputGetState(0, &controllerState) == ERROR_SUCCESS)
         {
             if (m_ChangeNumber == controllerState.dwPacketNumber)
             {

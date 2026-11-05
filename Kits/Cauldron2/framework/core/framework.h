@@ -161,6 +161,7 @@ namespace cauldron
         bool StablePowerState : 1;
         bool InvertedDepth : 1;
         bool AntiLag2 : 1;
+        bool RunInBackground : 1; // foveaed lab: keep rendering when minimized, read the window thread's input when not in front, no power throttling
 
         // Pix
         bool EnablePixCapture : 1;

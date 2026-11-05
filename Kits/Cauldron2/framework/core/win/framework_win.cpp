@@ -371,6 +371,18 @@ namespace cauldron
             ShowWindow(m_WindowHandle, SW_MAXIMIZE);
         }
 
+        // foveaed lab, "RunInBackground": Windows must not slow the process down when its window is not in front
+        // (EcoQoS execution speed) and must keep honoring its timer resolution when the window is minimized or occluded.
+        if (m_pFramework->m_Config.RunInBackground)
+        {
+            PROCESS_POWER_THROTTLING_STATE throttling = {};
+            throttling.Version     = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+            throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | 0x4; // 0x4: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+            throttling.StateMask   = 0;                                             // both off: no throttling
+            if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling)))
+                CauldronWarning(L"RunInBackground: SetProcessInformation(ProcessPowerThrottling) failed (%u).", GetLastError());
+        }
+
         // Everything is now initialized and we are entering the "running" state
         m_pFramework->m_Running.store(true);
 
@@ -392,7 +404,8 @@ namespace cauldron
             }
 
             // Only update if we aren't minimized and we aren't quitting
-            if (!m_pFramework->m_pImpl->m_Minimized && !m_pFramework->m_pImpl->m_Quitting)
+            // (foveaed lab, "RunInBackground": minimized too; OnResize still ignores the minimized size)
+            if ((!m_pFramework->m_pImpl->m_Minimized || m_pFramework->m_Config.RunInBackground) && !m_pFramework->m_pImpl->m_Quitting)
             {
                 if (m_sendResizeEvent)
                 {
