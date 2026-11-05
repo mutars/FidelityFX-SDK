@@ -193,7 +193,7 @@ void AnimatedTexturesRenderModule::Execute(double deltaTime, cauldron::CommandLi
     barriers.push_back(Barrier::Transition(
         m_pCompositionMask->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::RenderTargetResource));
     barriers.push_back(Barrier::Transition(
-        m_pDepthTarget->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::DepthRead));
+        m_pDepthTarget->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::DepthWrite));
     ResourceBarrier(pCmdList, (uint32_t)barriers.size(), barriers.data());
     barriers.clear();
 
@@ -240,6 +240,6 @@ void AnimatedTexturesRenderModule::Execute(double deltaTime, cauldron::CommandLi
     barriers.push_back(Barrier::Transition(
         m_pCompositionMask->GetResource(), ResourceState::RenderTargetResource, ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource));
     barriers.push_back(Barrier::Transition(
-        m_pDepthTarget->GetResource(), ResourceState::DepthRead, ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource));
+        m_pDepthTarget->GetResource(), ResourceState::DepthWrite, ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource));
     ResourceBarrier(pCmdList, (uint32_t)barriers.size(), barriers.data());
 }
