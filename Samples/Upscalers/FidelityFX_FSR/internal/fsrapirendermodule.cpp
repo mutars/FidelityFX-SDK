@@ -295,6 +295,17 @@ void FSRRenderModule::Init(const json& initData)
         m_OfUiEnabled        = false;
     }
 
+    // foveaed lab switch, from the same override: "ScalePreset": 0 Native AA, 1 Quality, 2 Balanced, 3 Performance,
+    // 4 Ultra Performance. The preset the sample starts with, as the UI's "Scale Preset" combo or the F6 hotkey sets it.
+    // Absent: Quality, as shipped.
+    if (initData.is_object() && initData.contains("ScalePreset"))
+    {
+        const int32_t preset = initData["ScalePreset"].get<int32_t>();
+        CauldronAssert(ASSERT_CRITICAL, preset >= 0 && preset <= static_cast<int32_t>(FSRScalePreset::UltraPerformance),
+            L"FSRApiRenderModule ScalePreset must be 0..4, got %d", preset);
+        m_ScalePreset = m_CurScale = static_cast<FSRScalePreset>(preset);
+    }
+
     SwitchUpscaler(m_UiUpscaleMethod);
 }
 
