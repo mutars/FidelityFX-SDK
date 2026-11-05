@@ -279,7 +279,7 @@ private:
     bool m_AsyncComputeAvailable                    = false;
     bool m_EnableMaskOptions                        = true;
     bool m_EnableWaitCallbackModeUI                 = true;
-    bool m_FrameInterpolation                       = true;
+    bool m_FrameInterpolation                       = false; // foveaed lab: frame generation off (the UI checkbox's off state)
     bool m_EnableAsyncCompute                       = true;
     bool m_AllowAsyncCompute                        = true;
     bool m_PendingEnableAsyncCompute                = true;
