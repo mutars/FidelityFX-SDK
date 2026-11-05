@@ -118,8 +118,14 @@ void QueryVersionNames(
     versionNames.assign(queriedNames.begin(), queriedNames.end());
 }
 
-void FSRRenderModule::Init(const json&)
+void FSRRenderModule::Init(const json& initData)
 {
+    // foveaed lab switch, from the sample config: "RenderModuleOverrides": { "FSRApiRenderModule": { "FrameInterpolation": false } }.
+    // false starts the sample in the state the UI reaches when "Frame Interpolation" and "Frame Interpolation Swapchain" are
+    // unchecked: the application's own DXGI swap chain stays (no frame-generation proxy swap chain is created), the UI is drawn
+    // into the back buffer (No_UI_Handling), and frame generation is off. Absent or true: as shipped.
+    const bool labFrameInterpolation = !initData.is_object() || initData.value("FrameInterpolation", true);
+
     m_pTAARenderModule   = static_cast<TAARenderModule*>(GetFramework()->GetRenderModule("TAARenderModule"));
     m_pTransRenderModule = static_cast<TranslucencyRenderModule*>(GetFramework()->GetRenderModule("TranslucencyRenderModule"));
     m_pToneMappingRenderModule = static_cast<ToneMappingRenderModule*>(GetFramework()->GetRenderModule("ToneMappingRenderModule"));
@@ -247,7 +253,14 @@ void FSRRenderModule::Init(const json&)
         CauldronWarning(L"Async compute Frame interpolation isn't available on this device.");
     }
 
-    if (m_FrameInterpolationAvailable)
+    if (!labFrameInterpolation)
+    {
+        m_EnableFrameInterpolationSwapchain = false;
+        s_uiRenderMode                      = UICompositionMode::No_UI_Handling;
+        s_uiRenderModeNextFrame             = UICompositionMode::No_UI_Handling;
+    }
+
+    if (m_FrameInterpolationAvailable && m_EnableFrameInterpolationSwapchain)
     {
 #if defined(_VK)
         EnableFrameInterpolationSwapchain(true);
@@ -275,6 +288,12 @@ void FSRRenderModule::Init(const json&)
 
     // That's all we need for now
     SetModuleReady(true);
+
+    if (!labFrameInterpolation)
+    {
+        m_FrameInterpolation = false;
+        m_OfUiEnabled        = false;
+    }
 
     SwitchUpscaler(m_UiUpscaleMethod);
 }
