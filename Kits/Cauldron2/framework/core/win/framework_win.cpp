@@ -96,6 +96,13 @@ namespace cauldron
 
     LRESULT CALLBACK FrameworkInternal::WindowProc(HWND wndHandle, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        // foveaed lab, "IgnoreUserInput" (keyboardless mode): keyboard and mouse messages reach neither the UI nor the
+        // framework's own keys (Esc quits, Alt+Enter toggles full screen). Windows handles them as for any window.
+        const bool userInput = (message >= WM_KEYFIRST && message <= WM_KEYLAST) || (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||
+                               (message >= WM_NCMOUSEMOVE && message <= WM_NCXBUTTONDBLCLK) || message == WM_INPUT;
+        if (userInput && GetConfig()->IgnoreUserInput)
+            return DefWindowProc(wndHandle, message, wParam, lParam);
+
         // Give first crack at our UI backend as it needs to intercept messages
         MessagePacket msgPacket = { wndHandle, message, wParam, lParam };
         if (GetUIManager() && GetUIManager()->UIBackendMessageHandler(&msgPacket))

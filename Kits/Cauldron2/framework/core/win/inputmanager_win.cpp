@@ -154,6 +154,11 @@ namespace cauldron
 
     void InputManagerInternal::PollInputStates()
     {
+        // foveaed lab, "IgnoreUserInput" (keyboardless mode): the frame's input state stays as InputManager::Update cleared
+        // it, so a key or mouse button that reaches the window (the user typing while a run goes on) changes nothing.
+        if (GetConfig()->IgnoreUserInput)
+            return;
+
         // Don't poll input if we are not active
         // (foveaed lab, "RunInBackground": poll anyway. The keyboard and mouse buttons come from GetKeyState, the window
         // thread's own key state, which other programs' input does not reach; the game pad's state is global, so it stays unread.)
