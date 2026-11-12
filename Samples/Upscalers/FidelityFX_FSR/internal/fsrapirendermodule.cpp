@@ -277,6 +277,8 @@ void FSRRenderModule::Init(const json& initData)
     // Start disabled as this will be enabled externally
     cauldron::RenderModule::SetModuleEnabled(false);
 
+    InitLayerUI(); // foveaed lab: before the sample's own section, so it is the first one in the list
+
     {
         // Register upscale method picker picker
         UISection* uiSection = GetUIManager()->RegisterUIElements("Upscaling", UISectionType::Sample);
@@ -422,6 +424,70 @@ FfxErrorCode waitCallback(wchar_t* fenceName, uint64_t fenceValueToWaitFor)
 {
     CAUDRON_LOG_DEBUG(L"waiting on '%ls' with value %llu", fenceName, fenceValueToWaitFor);
     return FFX_API_RETURN_OK;
+}
+
+// foveaed lab: the interception layer's controls (foveaed-research lab/layer/src/lab_host_controls.hpp). Foveation and the
+// other eye are turned on and off per frame; a new fovea size makes the layer learn the frame again (a few native frames).
+// The eye on the screen: the game's own; the other eye as the layer makes it (the layer puts its colour and depth in the
+// sample's targets after the lighting); the other eye rendered by the sample itself, its camera moved by the eye separation.
+// The last two show one viewpoint.
+void FSRRenderModule::InitLayerUI()
+{
+    if (HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll"))
+    {
+        m_LayerSet    = (LayerSetControl)GetProcAddress(d3d12, "FovLayerSetControl");
+        m_LayerGet    = (LayerGetControl)GetProcAddress(d3d12, "FovLayerGetControl");
+        m_LayerStatus = (LayerStatus)GetProcAddress(d3d12, "FovLayerStatus");
+    }
+    if (!m_LayerSet || !m_LayerGet || !m_LayerStatus)
+        return;
+    auto get = [this](const char* name, double otherwise) {
+        double value = otherwise;
+        return m_LayerGet(name, &value) ? value : otherwise;
+    };
+    m_LayerHasFoveation = get("foveation_selected", 0.0) != 0.0;
+    m_LayerHasOtherEye  = get("eye_b_selected", 0.0) != 0.0;
+    m_LayerFoveation    = get("foveation", 1.0) != 0.0;
+    m_LayerOtherEye     = get("eye_b", 1.0) != 0.0;
+    m_LayerFoveaWidth   = (float)get("fovea_width", 1.0 / 3.0);
+    m_LayerFoveaHeight  = (float)get("fovea_height", 1.0 / 3.0);
+
+    UISection* pSection = GetUIManager()->RegisterUIElements("Foveation layer", UISectionType::Sample);
+    m_pLayerStatusUI    = pSection->RegisterUIElement<UIText>("foveation layer");
+    pSection->RegisterUIElement<UICheckBox>("Foveation", m_LayerFoveation, m_LayerHasFoveation, [this](bool cur, bool) { m_LayerSet("foveation", cur ? 1.0 : 0.0); });
+    pSection->RegisterUIElement<UISlider<float>>(
+        "Fovea width (of the frame)", m_LayerFoveaWidth, 0.1f, 0.9f, m_LayerHasFoveation, [this](float cur, float) { m_LayerSet("fovea_width", cur); });
+    pSection->RegisterUIElement<UISlider<float>>(
+        "Fovea height (of the frame)", m_LayerFoveaHeight, 0.1f, 0.9f, m_LayerHasFoveation, [this](float cur, float) { m_LayerSet("fovea_height", cur); });
+    pSection->RegisterUIElement<UICheckBox>(
+        "Other eye by the layer (stereo)", m_LayerOtherEye, m_LayerHasOtherEye, [this](bool cur, bool) { m_LayerSet("eye_b", cur ? 1.0 : 0.0); });
+    std::vector<const char*> eyes = {"This eye (the game's)", "Other eye, made by the layer", "Other eye, rendered by the game"};
+    pSection->RegisterUIElement<UICombo>("Eye on the screen", m_LayerEyeOnScreen, std::move(eyes), [this](int32_t cur, int32_t) { ShowEye(cur); });
+
+    // The eye at the start, for a run with no user at the window: FOVLAB_EYE=layer or true.
+    char eye[16] = {};
+    if (GetEnvironmentVariableA("FOVLAB_EYE", eye, sizeof(eye)))
+    {
+        m_LayerEyeOnScreen = !strcmp(eye, "layer") ? 1 : !strcmp(eye, "true") ? 2 : 0;
+        ShowEye(m_LayerEyeOnScreen);
+    }
+}
+
+void FSRRenderModule::ShowEye(int32_t eye)
+{
+    double separation = 0.064;
+    m_LayerGet("eye_separation", &separation);
+    m_LayerSet("eye_b_on_screen", eye == 1 ? 1.0 : 0.0);
+    CameraComponent::SetEyeOffset(eye == 2 ? (float)separation : 0.f);
+}
+
+void FSRRenderModule::ShowLayerStatus()
+{
+    if (!m_pLayerStatusUI)
+        return;
+    char text[512];
+    m_LayerStatus(text, sizeof(text));
+    m_pLayerStatusUI->SetDesc(text);
 }
 
 void FSRRenderModule::InitUI(UISection* pUISection)
@@ -1616,6 +1682,7 @@ void FSRRenderModule::OnResize(const ResolutionInfo&)
 
 void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
 {
+    ShowLayerStatus(); // foveaed lab
     const ResolutionInfo& resInfo = GetFramework()->GetResolutionInfo();
     CameraComponent* pCamera = GetScene()->GetCurrentCamera();
 

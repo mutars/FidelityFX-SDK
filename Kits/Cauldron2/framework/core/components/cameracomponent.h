@@ -304,6 +304,11 @@ namespace cauldron
          */
         static void SetJitterCallbackFunc(CameraJitterCallback callbackFunc) { s_pSetJitterCallback = callbackFunc; }
 
+        // foveaed lab: the scene's current camera renders from a point moved along its own +x by this length (scene units),
+        // as the other eye of a stereo pair would (parallel eyes, one projection). 0: off. The camera's owner keeps its
+        // transform: the offset comes off before each update moves the camera and goes on again at the update's end.
+        static void SetEyeOffset(float offset) { s_EyeOffset = offset; }
+
         /**
          * @brief   Let's the caller know if this camera was reset this frame
          */
@@ -394,6 +399,11 @@ namespace cauldron
         Mat4 m_ProjJittered     = Mat4::identity();
         Mat4 m_PrevProjJittered = Mat4::identity();
         static CameraJitterCallback s_pSetJitterCallback;
+
+        // foveaed lab (SetEyeOffset)
+        void         MoveAlongOwnX(float distance);
+        static float s_EyeOffset;
+        float        m_EyeOffsetApplied = 0.f;
     };
 
 } // namespace cauldron

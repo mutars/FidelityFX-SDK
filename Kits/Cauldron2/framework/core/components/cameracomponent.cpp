@@ -74,6 +74,7 @@ namespace cauldron
     }
 
     CameraJitterCallback CameraComponent::s_pSetJitterCallback = nullptr;
+    float CameraComponent::s_EyeOffset = 0.f; // foveaed lab (SetEyeOffset)
 
     CameraComponent::CameraComponent(Entity* pOwner, ComponentData* pData, CameraComponentMgr* pManager) :
         Component(pOwner, pData, pManager),
@@ -246,6 +247,26 @@ namespace cauldron
         
         // Reset camera reset status (in case it was set)
         m_CameraReset              = false;
+
+        // foveaed lab (SetEyeOffset): after the temporal information above, which holds the last frame's view as rendered.
+        struct EyeOffsetAroundUpdate
+        {
+            CameraComponent& camera;
+            const float      before;
+            explicit EyeOffsetAroundUpdate(CameraComponent& c) : camera(c), before(c.m_EyeOffsetApplied)
+            {
+                camera.MoveAlongOwnX(-before);
+                camera.m_EyeOffsetApplied = 0.f;
+            }
+            ~EyeOffsetAroundUpdate()
+            {
+                const float now = GetScene()->GetCurrentCamera() == &camera ? s_EyeOffset : 0.f;
+                camera.MoveAlongOwnX(now);
+                camera.m_EyeOffsetApplied = now;
+                if (now != before)
+                    camera.m_CameraReset = true; // another viewpoint: no history from the frame before
+            }
+        } eyeOffsetAroundUpdate(*this);
 
         // If this camera is the currently active camera for the scene, check for input
         if (GetScene()->GetCurrentCamera() == this)
@@ -429,6 +450,16 @@ namespace cauldron
                     UpdateMatrices();         
             }
         }
+    }
+
+    // foveaed lab (SetEyeOffset): the view from a point `distance` along the camera's own +x.
+    void CameraComponent::MoveAlongOwnX(float distance)
+    {
+        if (distance == 0.f)
+            return;
+        m_ViewMatrix    = Mat4::translation(Vec3(-distance, 0.f, 0.f)) * m_ViewMatrix;
+        m_InvViewMatrix = InverseMatrix(m_ViewMatrix);
+        SetViewBasedMatrices();
     }
 
     void CameraComponent::UpdateMatrices()

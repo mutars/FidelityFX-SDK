@@ -93,6 +93,10 @@ public:
      * @brief   Init UI.
      */
     void InitUI(cauldron::UISection* uiSection);
+    // foveaed lab: the interception layer's controls, in a run through the layer's proxy d3d12.dll (InitLayerUI).
+    void InitLayerUI();
+    void ShowLayerStatus();
+    void ShowEye(int32_t eye);
 
     /**
      * @brief   Returns whether or not FSR requires sample-side re-initialization.
@@ -323,6 +327,23 @@ private:
 
     // Backup UI elements
     std::vector<cauldron::UIElement*> m_UIElements{}; // weak ptr
+
+    // foveaed lab: the interception layer's controls. The layer's proxy d3d12.dll exports the three functions; the
+    // system's d3d12.dll has none, and the section is then not made.
+    typedef int (*LayerSetControl)(const char* name, double value);
+    typedef int (*LayerGetControl)(const char* name, double* value);
+    typedef int (*LayerStatus)(char* text, unsigned capacity);
+    LayerSetControl      m_LayerSet            = nullptr;
+    LayerGetControl      m_LayerGet            = nullptr;
+    LayerStatus          m_LayerStatus         = nullptr;
+    cauldron::UIElement* m_pLayerStatusUI      = nullptr;
+    bool                 m_LayerHasFoveation   = false; // the run has the part
+    bool                 m_LayerHasOtherEye    = false;
+    bool                 m_LayerFoveation      = true;
+    bool                 m_LayerOtherEye       = true;
+    float                m_LayerFoveaWidth     = 1.f / 3.f; // of the frame
+    float                m_LayerFoveaHeight    = 1.f / 3.f;
+    int32_t              m_LayerEyeOnScreen    = 0; // 0 the game's eye; 1 the other eye made by the layer; 2 the other eye rendered by the game
     cauldron::UIElement*              m_pAsyncComputeSupportUI = nullptr;
     cauldron::UIElement*              m_pAllowAsyncComputeUI   = nullptr;
 
