@@ -308,6 +308,17 @@ void FSRRenderModule::Init(const json& initData)
         m_ScalePreset = m_CurScale = static_cast<FSRScalePreset>(preset);
     }
 
+    // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, no camera jitter, the scene
+    // rendered at the display size), 1 FSR (ffxapi). The method the sample starts with, as the UI's "Method" combo sets it.
+    // Absent: FSR, as shipped.
+    if (initData.is_object() && initData.contains("UpscaleMethod"))
+    {
+        const int32_t method = initData["UpscaleMethod"].get<int32_t>();
+        CauldronAssert(ASSERT_CRITICAL, method == Upscaler_Native || method == Upscaler_FSRAPI,
+            L"FSRApiRenderModule UpscaleMethod must be 0 (Native) or 1 (FSR), got %d", method);
+        m_UiUpscaleMethod = method;
+    }
+
     SwitchUpscaler(m_UiUpscaleMethod);
 }
 
