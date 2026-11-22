@@ -156,6 +156,7 @@ namespace cauldron
     };
 
     typedef std::function<void(Vec2& values)> CameraJitterCallback;
+    typedef std::function<void(CameraComponent* pCamera)> CameraPostUpdateCallback;
 
     /**
      * @class CameraComponent
@@ -304,6 +305,16 @@ namespace cauldron
          */
         static void SetJitterCallbackFunc(CameraJitterCallback callbackFunc) { s_pSetJitterCallback = callbackFunc; }
 
+        /**
+         * @brief   Sets the callback called at the end of every update of the scene's current camera (nullptr clears it).
+         */
+        static void SetPostUpdateCallbackFunc(CameraPostUpdateCallback callbackFunc) { s_pPostUpdateCallback = callbackFunc; }
+
+        /**
+         * @brief   Renders the frame from the given view and projection. The owner's transform is kept; the camera's own view and projection return at its next update.
+         */
+        void SetExternalView(const Mat4& view, const Mat4& projection);
+
         // foveaed lab: the scene's current camera renders from a point moved along its own +x by this length (scene units),
         // as the other eye of a stereo pair would (parallel eyes, one projection). 0: off. The camera's owner keeps its
         // transform: the offset comes off before each update moves the camera and goes on again at the update's end.
@@ -399,6 +410,10 @@ namespace cauldron
         Mat4 m_ProjJittered     = Mat4::identity();
         Mat4 m_PrevProjJittered = Mat4::identity();
         static CameraJitterCallback s_pSetJitterCallback;
+
+        // External view (SetExternalView)
+        static CameraPostUpdateCallback s_pPostUpdateCallback;
+        bool                            m_ExternalView = false;
 
         // foveaed lab (SetEyeOffset)
         void         MoveAlongOwnX(float distance);

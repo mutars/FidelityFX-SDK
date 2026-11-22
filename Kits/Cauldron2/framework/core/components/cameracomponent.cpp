@@ -74,6 +74,7 @@ namespace cauldron
     }
 
     CameraJitterCallback CameraComponent::s_pSetJitterCallback = nullptr;
+    CameraPostUpdateCallback CameraComponent::s_pPostUpdateCallback = nullptr;
     float CameraComponent::s_EyeOffset = 0.f; // foveaed lab (SetEyeOffset)
 
     CameraComponent::CameraComponent(Entity* pOwner, ComponentData* pData, CameraComponentMgr* pManager) :
@@ -235,6 +236,18 @@ namespace cauldron
 
     void CameraComponent::Update(double deltaTime)
     {
+        // Built before the early returns: the post-update callback runs at the end of every update of the scene's current camera
+        struct PostUpdateCallbackAroundUpdate
+        {
+            CameraComponent& camera;
+            explicit PostUpdateCallbackAroundUpdate(CameraComponent& c) : camera(c) {}
+            ~PostUpdateCallbackAroundUpdate()
+            {
+                if (s_pPostUpdateCallback && GetScene()->GetCurrentCamera() == &camera)
+                    s_pPostUpdateCallback(&camera);
+            }
+        } postUpdateCallbackAroundUpdate(*this);
+
         if (m_SkipUpdate)
         {
             m_SkipUpdate = false;
@@ -247,6 +260,18 @@ namespace cauldron
         
         // Reset camera reset status (in case it was set)
         m_CameraReset              = false;
+
+        // Back from last frame's external view to the camera's own view (the owner's transform, which carries no eye offset) and projection
+        if (m_ExternalView)
+        {
+            m_ViewMatrix       = InverseMatrix(m_pOwner->GetTransform());
+            m_InvViewMatrix    = m_pOwner->GetTransform();
+            m_ProjectionMatrix = (m_pData->Type == CameraType::Perspective) ? CalculatePerspectiveMatrix() : CalculateOrthogonalMatrix();
+            m_EyeOffsetApplied = 0.f;
+            SetProjectionJitteredMatrix();
+            SetViewBasedMatrices();
+            m_ExternalView     = false;
+        }
 
         // foveaed lab (SetEyeOffset): after the temporal information above, which holds the last frame's view as rendered.
         struct EyeOffsetAroundUpdate
@@ -450,6 +475,21 @@ namespace cauldron
                     UpdateMatrices();         
             }
         }
+    }
+
+    void CameraComponent::SetExternalView(const Mat4& view, const Mat4& projection)
+    {
+        m_ViewMatrix       = view;
+        m_InvViewMatrix    = InverseMatrix(view);
+        m_ProjectionMatrix = projection;
+
+        // Update m_ProjJittered according to current jitterValues
+        SetProjectionJitteredMatrix();
+
+        // Calculate remaining matrices
+        SetViewBasedMatrices();
+
+        m_ExternalView = true;
     }
 
     // foveaed lab (SetEyeOffset): the view from a point `distance` along the camera's own +x.
