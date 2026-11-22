@@ -112,7 +112,9 @@ namespace cauldron
         // Update temporal information
         m_PrevViewMatrix = m_ViewMatrix;
         m_PrevViewProjectionMatrix = m_ViewProjectionMatrix;
+        m_PrevPrevViewProjectionMatrix = m_ViewProjectionMatrix;
         m_PrevProjJittered         = m_ProjJittered;
+        m_PrevPrevProjJittered     = m_ProjJittered;
     }
 
     CameraComponent::~CameraComponent()
@@ -166,7 +168,9 @@ namespace cauldron
         // Update temporal information
         m_PrevViewMatrix           = m_ViewMatrix;
         m_PrevViewProjectionMatrix = m_ViewProjectionMatrix;
+        m_PrevPrevViewProjectionMatrix = m_ViewProjectionMatrix;
         m_PrevProjJittered         = m_ProjJittered;
+        m_PrevPrevProjJittered     = m_ProjJittered;
         m_CameraReset              = true;
         m_Dirty                    = true;
     }
@@ -254,6 +258,8 @@ namespace cauldron
             return;
         }
         // Always update temporal information
+        m_PrevPrevViewProjectionMatrix = m_PrevViewProjectionMatrix;
+        m_PrevPrevProjJittered         = m_PrevProjJittered;
         m_PrevViewMatrix = m_ViewMatrix;
         m_PrevViewProjectionMatrix = m_ViewProjectionMatrix;
         m_PrevProjJittered         = m_ProjJittered;

@@ -356,6 +356,7 @@ void TranslucencyRenderModule::Execute(double, CommandList* pCmdList)
             InstanceInformation instanceInfo;
             instanceInfo.WorldTransform = renderSurface.m_RenderSurface.pOwner->GetTransform();
             instanceInfo.PrevWorldTransform = renderSurface.m_RenderSurface.pOwner->GetPrevTransform();
+            instanceInfo.PrevPrevWorldTransform = renderSurface.m_RenderSurface.pOwner->GetPrevPrevTransform();
 
             instanceInfo.MaterialInfo.EmissiveFactor = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
             instanceInfo.MaterialInfo.AlbedoFactor   = Vec4(1.0f, 1.0f, 1.0f, 1.0f);

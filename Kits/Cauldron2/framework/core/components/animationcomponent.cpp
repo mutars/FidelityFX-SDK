@@ -182,6 +182,7 @@ namespace cauldron
                 globalTransform = static_cast<AnimationComponent*>(component)->GetLocalTransform();
             }
 
+            owner->SetPrevPrevTransform(owner->GetPrevTransform());
             owner->SetPrevTransform(owner->GetTransform());
             owner->SetTransform(globalTransform);
         }

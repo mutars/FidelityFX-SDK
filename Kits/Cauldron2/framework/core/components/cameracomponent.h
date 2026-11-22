@@ -266,6 +266,11 @@ namespace cauldron
         const Mat4& GetPreviousViewProjection() const { return m_PrevViewProjectionMatrix; }
 
         /**
+         * @brief   Gets the camera's view projection matrix of two frames ago.
+         */
+        const Mat4& GetPrevPrevViewProjection() const { return m_PrevPrevViewProjectionMatrix; }
+
+        /**
          * @brief   Gets the camera's jittered projection matrix.
          */
         const Mat4& GetProjectionJittered() const { return m_ProjJittered; }
@@ -274,6 +279,11 @@ namespace cauldron
          * @brief   Gets the camera's previous jittered projection matrix.
          */
         const Mat4& GetPrevProjectionJittered() const { return m_PrevProjJittered; }
+
+        /**
+         * @brief   Gets the camera's jittered projection matrix of two frames ago.
+         */
+        const Mat4& GetPrevPrevProjectionJittered() const { return m_PrevPrevProjJittered; }
 
         /**
          * @brief   Gets the camera's jitter offsets.
@@ -392,6 +402,7 @@ namespace cauldron
         // Temporal matrices
         Mat4   m_PrevViewMatrix = Mat4::identity();
         Mat4   m_PrevViewProjectionMatrix = Mat4::identity();
+        Mat4   m_PrevPrevViewProjectionMatrix = Mat4::identity();
 
         bool            m_Dirty = true;         // Whether or not we need to recalculate everything
         bool            m_ArcBallMode = true;   // Use arc-ball rotation or WASD free cam
@@ -409,6 +420,7 @@ namespace cauldron
         Vec2 m_jitterValues     = Vec2(0, 0);
         Mat4 m_ProjJittered     = Mat4::identity();
         Mat4 m_PrevProjJittered = Mat4::identity();
+        Mat4 m_PrevPrevProjJittered = Mat4::identity();
         static CameraJitterCallback s_pSetJitterCallback;
 
         // External view (SetExternalView)

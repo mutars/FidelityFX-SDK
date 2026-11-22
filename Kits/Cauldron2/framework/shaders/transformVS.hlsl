@@ -62,6 +62,16 @@ matrix GetPrevCameraViewProj()
     return SceneInfo.CameraInfo.PrevViewProjectionMatrix;
 }
 
+matrix GetPrevPrevWorldMatrix()
+{
+    return InstanceInfo.PrevPrevWorldTransform;
+}
+
+matrix GetPrevPrevCameraViewProj()
+{
+    return SceneInfo.CameraInfo.PrevPrevViewProjectionMatrix;
+}
+
 //--------------------------------------------------------------------------------------
 // Surface input parameter combinations
 //--------------------------------------------------------------------------------------
@@ -120,10 +130,13 @@ VS_SURFACE_OUTPUT MainVS(VS_SURFACE_INPUT surfaceInput)
 
 #ifndef HAS_PREV_POSITION
     const float4 worldPrevPos = mul(prevTransMatrix,    float4(surfaceInput.Position, 1));
+    const float4 worldPrevPrevPos = mul(GetPrevPrevWorldMatrix(), float4(surfaceInput.Position, 1));
 #else
     const float4 worldPrevPos = mul(prevTransMatrix,    float4(surfaceInput.previousPosition, 1));
+    const float4 worldPrevPrevPos = mul(GetPrevPrevWorldMatrix(), float4(surfaceInput.previousPosition, 1));
 #endif
     output.PrevPosition =       mul(GetPrevCameraViewProj(), worldPrevPos);
+    output.PrevPrevPosition =   mul(GetPrevPrevCameraViewProj(), worldPrevPrevPos);
 #endif // HAS_MOTION_VECTORS
 
 

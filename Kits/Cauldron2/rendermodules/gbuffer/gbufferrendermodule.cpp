@@ -56,17 +56,19 @@ void GBufferRenderModule::Init(const json& initData)
     m_pNormalRenderTarget = GetFramework()->GetRenderTexture(L"GBufferNormalRT");
     m_pAoRoughnessMetallicTarget = GetFramework()->GetRenderTexture(L"GBufferAoRoughnessMetallicRT");
     m_pMotionVector = m_GenerateMotionVectors ? GetFramework()->GetRenderTexture(L"GBufferMotionVectorRT") : nullptr;
+    m_pTwoFrameMotionVector = m_GenerateMotionVectors ? GetFramework()->GetRenderTexture(L"GBufferTwoFrameMotionVectorRT") : nullptr;
     m_pDepthTarget = GetFramework()->GetRenderTexture(L"GBufferDepth");
 
-    m_RasterViews.resize(5);
+    m_RasterViews.resize(6);
     m_RasterViews[0] = GetRasterViewAllocator()->RequestRasterView(m_pAlbedoRenderTarget, ViewDimension::Texture2D);
     m_RasterViews[1] = GetRasterViewAllocator()->RequestRasterView(m_pNormalRenderTarget, ViewDimension::Texture2D);
     m_RasterViews[2] = GetRasterViewAllocator()->RequestRasterView(m_pAoRoughnessMetallicTarget, ViewDimension::Texture2D);
     if (m_GenerateMotionVectors)
     {
         m_RasterViews[3] = GetRasterViewAllocator()->RequestRasterView(m_pMotionVector, ViewDimension::Texture2D);
+        m_RasterViews[4] = GetRasterViewAllocator()->RequestRasterView(m_pTwoFrameMotionVector, ViewDimension::Texture2D);
     }
-    m_RasterViews[4] = GetRasterViewAllocator()->RequestRasterView(m_pDepthTarget, ViewDimension::Texture2D);
+    m_RasterViews[5] = GetRasterViewAllocator()->RequestRasterView(m_pDepthTarget, ViewDimension::Texture2D);
 
 
     // Reserve space for the max number of supported textures (use a bindless approach to resource indexing)
@@ -138,28 +140,31 @@ void GBufferRenderModule::Execute(double, CommandList* pCmdList)
     if (m_GenerateMotionVectors)
     {
         barriers.push_back(Barrier::Transition(m_pMotionVector->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::RenderTargetResource));
+        barriers.push_back(Barrier::Transition(m_pTwoFrameMotionVector->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::RenderTargetResource));
     }
     ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
 
     // Do clears
     float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    ResourceViewInfo rasterViews[5] = { m_RasterViews[0]->GetResourceView(),
+    ResourceViewInfo rasterViews[6] = { m_RasterViews[0]->GetResourceView(),
                                         m_RasterViews[1]->GetResourceView(),
                                         m_RasterViews[2]->GetResourceView(),
                                         (m_GenerateMotionVectors ? m_RasterViews[3]->GetResourceView() : ResourceViewInfo{}),
-                                        m_RasterViews[4]->GetResourceView() };
+                                        (m_GenerateMotionVectors ? m_RasterViews[4]->GetResourceView() : ResourceViewInfo{}),
+                                        m_RasterViews[5]->GetResourceView() };
     ClearRenderTarget(pCmdList, &rasterViews[0], clearColor);
     ClearRenderTarget(pCmdList, &rasterViews[1], clearColor);
     ClearRenderTarget(pCmdList, &rasterViews[2], clearColor);
     if (m_GenerateMotionVectors)
     {
         ClearRenderTarget(pCmdList, &rasterViews[3], clearColor);
+        ClearRenderTarget(pCmdList, &rasterViews[4], clearColor);
     }
 
-    ClearDepthStencil(pCmdList, &rasterViews[4], 0);
+    ClearDepthStencil(pCmdList, &rasterViews[5], 0);
 
     // Bind raster resources
-    BeginRaster(pCmdList, m_GenerateMotionVectors ? 4 : 3, m_RasterViews.data(), m_RasterViews[4], m_VariableShading ? GetDevice()->GetVRSInfo() : nullptr);
+    BeginRaster(pCmdList, m_GenerateMotionVectors ? 5 : 3, m_RasterViews.data(), m_RasterViews[5], m_VariableShading ? GetDevice()->GetVRSInfo() : nullptr);
 
     // Update necessary scene frame information
     BufferAddressInfo sceneInfoBufferInfo = GetDynamicBufferPool()->AllocConstantBuffer(sizeof(SceneInformation), reinterpret_cast<const void*>(&GetScene()->GetSceneInfo()));
@@ -220,6 +225,7 @@ void GBufferRenderModule::Execute(double, CommandList* pCmdList)
                     InstanceInformation instanceInfo;
                     instanceInfo.WorldTransform = pipelineSurfaceInfo.pOwner->GetTransform();
                     instanceInfo.PrevWorldTransform = pipelineSurfaceInfo.pOwner->GetPrevTransform();
+                    instanceInfo.PrevPrevWorldTransform = pipelineSurfaceInfo.pOwner->GetPrevPrevTransform();
 
                     instanceInfo.MaterialInfo.EmissiveFactor = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
                     instanceInfo.MaterialInfo.AlbedoFactor = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
@@ -313,6 +319,7 @@ void GBufferRenderModule::Execute(double, CommandList* pCmdList)
     if (m_GenerateMotionVectors)
     {
         barriers.push_back(Barrier::Transition(m_pMotionVector->GetResource(), ResourceState::RenderTargetResource, ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource));
+        barriers.push_back(Barrier::Transition(m_pTwoFrameMotionVector->GetResource(), ResourceState::RenderTargetResource, ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource));
     }
     ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
 }
@@ -494,6 +501,7 @@ uint32_t GBufferRenderModule::GetPipelinePermutationID(const Surface* pSurface) 
     {
         defineList.emplace(L"HAS_MOTION_VECTORS",    L"1");
         defineList.emplace(L"HAS_MOTION_VECTORS_RT", L"3");
+        defineList.emplace(L"HAS_TWO_FRAME_MOTION_VECTORS_RT", L"4");
     }
 
     if (pMaterial->HasPBRInfo())
@@ -555,6 +563,7 @@ uint32_t GBufferRenderModule::GetPipelinePermutationID(const Surface* pSurface) 
     if (m_GenerateMotionVectors)
     {
         rtFormats.push_back(m_pMotionVector->GetFormat());
+        rtFormats.push_back(m_pTwoFrameMotionVector->GetFormat());
     }
     psoDesc.AddRasterFormats(rtFormats, m_pDepthTarget->GetFormat());
 

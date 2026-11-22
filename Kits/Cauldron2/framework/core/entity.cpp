@@ -29,6 +29,7 @@ namespace cauldron
     Entity::Entity(const wchar_t* name,
         Entity* parent) :
         m_RootTransform(Mat4::identity()),
+        m_RootPrevPrevTransform(Mat4::identity()),
         m_Name(name),
         m_pParent(parent)
     {

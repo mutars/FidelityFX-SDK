@@ -89,9 +89,11 @@ struct InstanceInformation
 #if __cplusplus
     Mat4 WorldTransform;
     Mat4 PrevWorldTransform;
+    Mat4 PrevPrevWorldTransform;
 #else
     matrix WorldTransform;
     matrix PrevWorldTransform;
+    matrix PrevPrevWorldTransform;
 #endif // __cplusplus
 
     MaterialInformation MaterialInfo;
@@ -224,6 +226,7 @@ struct VS_SURFACE_OUTPUT
 #ifdef HAS_MOTION_VECTORS
     float4 CurPosition  : TEXCOORD2; // current's frame vertex position
     float4 PrevPosition : TEXCOORD3; // previous' frame vertex position
+    float4 PrevPrevPosition : TEXCOORD4;
 #endif // HAS_MOTION_VECTORS
 
 };

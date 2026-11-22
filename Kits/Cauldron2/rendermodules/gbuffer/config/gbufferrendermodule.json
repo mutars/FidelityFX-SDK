@@ -5,6 +5,9 @@
             "MotionVectorTarget": {
                 "Format": "RGBA16_FLOAT"
             },
+            "TwoFrameMotionVectorTarget": {
+                "Format": "RG16_FLOAT"
+            },
             "GBufferAlbedoTarget": {
                 "Format": "RGBA8_UNORM"
             },
@@ -20,7 +23,8 @@
             "GBufferNormalRT": "GBufferNormalTarget",
             "GBufferAoRoughnessMetallicRT": "GBufferAoRoughnessMetallicTarget",
             "GBufferDepth": "DepthTarget",
-            "GBufferMotionVectorRT": "MotionVectorTarget"
+            "GBufferMotionVectorRT": "MotionVectorTarget",
+            "GBufferTwoFrameMotionVectorRT": "TwoFrameMotionVectorTarget"
         },
 
         "RenderModuleOptions": {

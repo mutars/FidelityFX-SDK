@@ -1600,6 +1600,7 @@ namespace cauldron
                 else
                     pNewEntity->SetTransform(transform);
                 pNewEntity->SetPrevTransform(pNewEntity->GetTransform());
+                pNewEntity->SetPrevPrevTransform(pNewEntity->GetTransform());
 
 
                 // Next, do any component creation needed by this entity

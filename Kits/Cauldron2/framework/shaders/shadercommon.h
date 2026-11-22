@@ -39,9 +39,12 @@ struct CameraInformation
     Mat4   InvViewProjectionMatrix;
     Mat4   PrevViewMatrix;
     Mat4   PrevViewProjectionMatrix;
+    Mat4   PrevPrevViewProjectionMatrix;
     Vec4   CameraPos;
     Vec2   CurrJitter;
     Vec2   PrevJitter;
+    Vec2   PrevPrevJitter;
+    Vec2   Padding;
 #else
     // HLSL
     matrix   ViewMatrix;
@@ -52,9 +55,12 @@ struct CameraInformation
     matrix   InvViewProjectionMatrix;
     matrix   PrevViewMatrix;
     matrix   PrevViewProjectionMatrix;
+    matrix   PrevPrevViewProjectionMatrix;
     float4   CameraPos;
     float2   CurrJitter;
     float2   PrevJitter;
+    float2   PrevPrevJitter;
+    float2   Padding;
 #endif // _cplusplus
 };
 

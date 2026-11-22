@@ -90,6 +90,9 @@ struct GBufferOutput
 #ifdef HAS_MOTION_VECTORS_RT
     float3 MotionVectors : TARGET(HAS_MOTION_VECTORS_RT);
 #endif // HAS_MOTION_VECTORS_RT
+#ifdef HAS_TWO_FRAME_MOTION_VECTORS_RT
+    float2 TwoFrameMotionVectors : TARGET(HAS_TWO_FRAME_MOTION_VECTORS_RT);
+#endif // HAS_TWO_FRAME_MOTION_VECTORS_RT
 };
 
 GBufferOutput MainPS(VS_SURFACE_OUTPUT SurfaceInput
@@ -136,6 +139,14 @@ GBufferOutput MainPS(VS_SURFACE_OUTPUT SurfaceInput
     GBuffer.MotionVectors.z = (-SurfaceInput.PrevPosition.w) - (-SurfaceInput.CurPosition.w);
     
 #endif // HAS_MOTION_VECTORS_RT
+
+#ifdef HAS_TWO_FRAME_MOTION_VECTORS_RT
+    float2 cancelTwoFrameJitter = SceneInfo.CameraInfo.PrevPrevJitter - SceneInfo.CameraInfo.CurrJitter;
+    GBuffer.TwoFrameMotionVectors = (SurfaceInput.PrevPrevPosition.xy / SurfaceInput.PrevPrevPosition.w)
+                                  - (SurfaceInput.CurPosition.xy      / SurfaceInput.CurPosition.w)
+                                  + cancelTwoFrameJitter;
+    GBuffer.TwoFrameMotionVectors *= float2(0.5f, -0.5f);
+#endif // HAS_TWO_FRAME_MOTION_VECTORS_RT
 
     GBuffer.BaseColorAlpha      = BaseColorAlpha;
     GBuffer.AoRoughnessMetallic = float4(AoRoughnessMetallic, 0.f);

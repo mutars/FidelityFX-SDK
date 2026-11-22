@@ -143,6 +143,7 @@ private:
     const cauldron::Texture*        m_pAoRoughnessMetallicTarget    = nullptr;
     const cauldron::Texture*        m_pDepthTarget                  = nullptr;
     const cauldron::Texture*        m_pMotionVector                 = nullptr;
+    const cauldron::Texture*        m_pTwoFrameMotionVector         = nullptr;
     std::vector<const cauldron::RasterView*> m_RasterViews          = {};
 
     struct BoundTexture

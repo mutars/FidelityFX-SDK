@@ -67,6 +67,11 @@ namespace cauldron
         void SetPrevTransform(const Mat4& transform) { m_RootPrevTransform = transform; }
 
         /**
+         * @brief   Sets the entity's transform of two frames ago.
+         */
+        void SetPrevPrevTransform(const Mat4& transform) { m_RootPrevPrevTransform = transform; }
+
+        /**
          * @brief   Gets the entity's current transform.
          */
         Mat4& GetTransform() { return m_RootTransform; }
@@ -77,6 +82,12 @@ namespace cauldron
          */
         Mat4& GetPrevTransform() { return m_RootPrevTransform; }
         const Mat4& GetPrevTransform() const { return m_RootPrevTransform; }
+
+        /**
+         * @brief   Gets the entity's transform of two frames ago.
+         */
+        Mat4& GetPrevPrevTransform() { return m_RootPrevPrevTransform; }
+        const Mat4& GetPrevPrevTransform() const { return m_RootPrevPrevTransform; }
 
         /**
          * @brief   Sets an entity's parent entity.
@@ -155,6 +166,7 @@ namespace cauldron
 
         Mat4            m_RootTransform;
         Mat4            m_RootPrevTransform;
+        Mat4            m_RootPrevPrevTransform;
 
         std::wstring    m_Name;
         bool            m_Active = true;
