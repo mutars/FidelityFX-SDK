@@ -60,16 +60,19 @@ namespace cauldron
         if (inputState.GetKeyUpState(Key_F3))
             m_ShowOutputDialog = !m_ShowOutputDialog;
 
+        // Config switch "ShowUI": off draws none of the dialogs
+        const bool showUI = GetConfig()->ShowUI;
+
         // Setup the tabbed frame that will render most of our registered UI
-        if (m_ShowTabbedDialog)
+        if (showUI && m_ShowTabbedDialog)
             BuildTabbedDialog(resScale);
 
         // Setup the performance results dialog
-        if (m_ShowPerfDialog)
+        if (showUI && m_ShowPerfDialog)
             BuildPerfDialog(resScale);
 
         // Output window (enabled by default in debug)
-        if (m_ShowOutputDialog)
+        if (showUI && m_ShowOutputDialog)
             BuildOutputDialog(resScale);
 
         // Done with updates

@@ -854,6 +854,7 @@ namespace cauldron
         m_Config.AntiLag2              = configData.value("AntiLag2", m_Config.AntiLag2);
         m_Config.RunInBackground       = configData.value("RunInBackground", m_Config.RunInBackground);
         m_Config.IgnoreUserInput       = configData.value("IgnoreUserInput", m_Config.IgnoreUserInput);
+        m_Config.ShowUI                = configData.value("ShowUI", m_Config.ShowUI);
         m_Config.StablePowerState      = configData.value("StablePowerState", m_Config.StablePowerState);
         m_Config.InvertedDepth         = configData.value("InvertedDepth", m_Config.InvertedDepth);
         m_Config.OverrideSceneSamplers = configData.value("OverrideSceneSamplers", m_Config.OverrideSceneSamplers);
@@ -1212,6 +1213,7 @@ namespace cauldron
         m_Config.StablePowerState      = false;
         m_Config.RunInBackground       = false;
         m_Config.IgnoreUserInput       = false;
+        m_Config.ShowUI                = true;
         m_Config.TakeScreenshot        = false;
         m_Config.LimitFPS              = false;
         m_Config.GPULimitFPS           = false;

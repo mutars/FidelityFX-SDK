@@ -163,6 +163,7 @@ namespace cauldron
         bool AntiLag2 : 1;
         bool RunInBackground : 1; // foveaed lab: keep rendering when minimized, read the window thread's input when not in front, no power throttling
         bool IgnoreUserInput : 1; // foveaed lab, keyboardless mode: no keyboard, mouse or game pad input reaches the sample or its UI
+        bool ShowUI : 1;          // The tabbed, performance and output dialogs are drawn (F1, F2 and F3 toggle each)
 
         // Pix
         bool EnablePixCapture : 1;
