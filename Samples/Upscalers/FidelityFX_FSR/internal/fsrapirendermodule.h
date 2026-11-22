@@ -113,6 +113,45 @@ public:
      */
     bool UpscalerActive() const { return m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr; }
 
+    /**
+     * @brief   Makes the jitter walk take one phase per two camera updates instead of one per update.
+     */
+    void SetJitterPerPair(bool perPair) { m_JitterPerPair = perPair; }
+
+    /**
+     * @brief   While held, a camera update keeps the current jitter offset and phase.
+     */
+    void HoldJitter(bool hold) { m_JitterHeld = hold; }
+
+    /**
+     * @brief   The next camera update alone takes this phase of the upscaler's sequence instead of the walk's.
+     */
+    void ForceJitterPhase(int32_t phase) { m_ForcedJitterPhase = phase; }
+
+    /**
+     * @brief   The next camera update alone takes this offset, in render pixels as the upscaler's dispatch takes it.
+     */
+    void ForceJitterOffset(float x, float y)
+    {
+        m_ForcedJitterX      = x;
+        m_ForcedJitterY      = y;
+        m_JitterOffsetForced = true;
+    }
+
+    /**
+     * @brief   Returns the jitter offset of the current frame, in render pixels as the upscaler's dispatch takes it.
+     */
+    void GetJitterOffset(float& x, float& y) const
+    {
+        x = -m_JitterX;
+        y = -m_JitterY;
+    }
+
+    /**
+     * @brief   Returns the phase of the upscaler's sequence the current offset is, -1 for a forced offset or before the first update.
+     */
+    int32_t GetJitterPhase() const { return m_JitterPhase; }
+
     void SetFilter(int32_t method)
     {
         m_UpscaleMethod = method;
@@ -273,6 +312,13 @@ private:
     float           m_JitterY         = 0.f;
     float           m_PreviousJitterX = 0.f;
     float           m_PreviousJitterY = 0.f;
+    bool            m_JitterPerPair      = false;
+    bool            m_JitterHeld         = false;
+    bool            m_JitterOffsetForced = false;
+    int32_t         m_ForcedJitterPhase  = -1;
+    float           m_ForcedJitterX      = 0.f;
+    float           m_ForcedJitterY      = 0.f;
+    int32_t         m_JitterPhase        = -1;
     uint64_t        m_FrameID         = 0;
 
     bool m_IsNonNative                              = true;

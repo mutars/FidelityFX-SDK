@@ -395,6 +395,27 @@ void FSRRenderModule::EnableModule(bool enabled)
                 // Update FSR jitter for built in TAA
                 const ResolutionInfo& resInfo = GetFramework()->GetResolutionInfo();
 
+                // A forced phase or offset is for this update alone
+                const int32_t forcedPhase  = m_ForcedJitterPhase;
+                const bool    offsetForced = m_JitterOffsetForced;
+                m_ForcedJitterPhase        = -1;
+                m_JitterOffsetForced       = false;
+
+                if (m_JitterHeld || offsetForced)
+                {
+                    if (!m_JitterHeld)
+                    {
+                        m_JitterX     = -m_ForcedJitterX;
+                        m_JitterY     = -m_ForcedJitterY;
+                        m_JitterPhase = -1;
+                    }
+                    values = Vec2(-2.f * m_JitterX / resInfo.RenderWidth, 2.f * m_JitterY / resInfo.RenderHeight);
+                    return;
+                }
+
+                const uint32_t walkIndex   = m_JitterPerPair ? m_JitterIndex / 2 : m_JitterIndex;
+                const uint32_t jitterIndex = forcedPhase >= 0 ? static_cast<uint32_t>(forcedPhase) : walkIndex;
+
                 ffx::ReturnCode                     retCode;
                 int32_t                             jitterPhaseCount;
                 ffx::QueryDescUpscaleGetJitterPhaseCount getJitterPhaseDesc{};
@@ -408,7 +429,7 @@ void FSRRenderModule::EnableModule(bool enabled)
                     L"ffxQuery(UpscalingContext,GETJITTERPHASECOUNT) returned %d", (uint32_t)retCode);
 
                 ffx::QueryDescUpscaleGetJitterOffset getJitterOffsetDesc{};
-                getJitterOffsetDesc.index                              = m_JitterIndex;
+                getJitterOffsetDesc.index                              = jitterIndex;
                 getJitterOffsetDesc.phaseCount                         = jitterPhaseCount;
                 getJitterOffsetDesc.pOutX                              = &m_JitterX;
                 getJitterOffsetDesc.pOutY                              = &m_JitterY;
@@ -417,6 +438,8 @@ void FSRRenderModule::EnableModule(bool enabled)
                 retCode = ffx::Query(m_UpscalingContext, getJitterOffsetDesc);
                 CauldronAssert(ASSERT_CRITICAL, retCode == ffx::ReturnCode::Ok,
                     L"ffxQuery(UpscalingContext,FSR_GETJITTEROFFSET) returned %d", (uint32_t)retCode);
+
+                m_JitterPhase = jitterPhaseCount > 0 ? static_cast<int32_t>(jitterIndex % static_cast<uint32_t>(jitterPhaseCount)) : -1;
 
                 values = Vec2(-2.f * m_JitterX / resInfo.RenderWidth, 2.f * m_JitterY / resInfo.RenderHeight);
             };
