@@ -108,6 +108,11 @@ public:
      */
     void ClearReInit() { m_NeedReInit = false; }
 
+    /**
+     * @brief   Returns whether the FSR API upscaler is selected and holds an upscaling context.
+     */
+    bool UpscalerActive() const { return m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr; }
+
     void SetFilter(int32_t method)
     {
         m_UpscaleMethod = method;
