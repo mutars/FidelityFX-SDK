@@ -28,6 +28,7 @@
 #include "../render/material.h"
 #include "../render/mesh.h"
 #include "../render/animation.h"
+#include <cwchar>
 #include <mutex>
 #include <vector>
 
@@ -128,7 +129,32 @@ namespace cauldron
             EntityDataBlocks.clear();
         }
 
+        /**
+         * @brief   Finds an entity of the block, or a child of one at any depth, by name (for glTF content, its node name). Returns the first match in block order, or nullptr if none matches.
+         */
+        Entity* FindEntity(const wchar_t* name) const
+        {
+            for (auto pEntDataBlock : EntityDataBlocks)
+            {
+                if (Entity* pFound = FindEntityInHierarchy(pEntDataBlock->pEntity, name))
+                    return pFound;
+            }
+            return nullptr;
+        }
+
         private:
+            static Entity* FindEntityInHierarchy(Entity* pEntity, const wchar_t* name)
+            {
+                if (wcscmp(pEntity->GetName(), name) == 0)
+                    return pEntity;
+                for (Entity* pChild : pEntity->GetChildren())
+                {
+                    if (Entity* pFound = FindEntityInHierarchy(pChild, name))
+                        return pFound;
+                }
+                return nullptr;
+            }
+
             // Don't copy/move these given we delete information in the destructor
             ContentBlock(const ContentBlock& rhs) = delete;
             ContentBlock& operator=(const ContentBlock& rhs)  = delete;
