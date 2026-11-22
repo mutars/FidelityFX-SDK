@@ -239,9 +239,10 @@ namespace cauldron
             float                               SceneExposure = 1.f;                                            ///< Scene exposure setting at startup for content
             std::vector<ParticleSpawnerDesc>    ParticleSpawners = {};                                          ///< Particle systems to create for the sample
             
-            std::wstring                        DiffuseIBL  = L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\IBL\\mud_road_puresky_Diffuse.dds";   ///< Diffuse reflection map to use for sample
-            std::wstring                        SpecularIBL = L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\IBL\\mud_road_puresky_Specular.dds";  ///< Specular reflection map to use for sample
-            std::wstring                        SkyMap      = L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\IBL\\mud_road_puresky_Specular.dds";  ///< Environment map used for rendering
+            std::wstring                        MediaRoot   = L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia";                                      ///< Media folder of the default IBL maps, the BRDF LUT and the animated textures
+            std::wstring                        DiffuseIBL  = L"";                                                                                  ///< Diffuse reflection map to use for sample (empty: the default one under MediaRoot)
+            std::wstring                        SpecularIBL = L"";                                                                                  ///< Specular reflection map to use for sample (empty: the default one under MediaRoot)
+            std::wstring                        SkyMap      = L"";                                                                                  ///< Environment map used for rendering (empty: the default one under MediaRoot)
             float                               IBLFactor   = 0.55f;                                                                                ///< IBL factor to apply for sample
 
         } StartupContent;

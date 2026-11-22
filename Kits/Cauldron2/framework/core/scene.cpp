@@ -100,7 +100,7 @@ namespace cauldron
             };
             filesystem::path specPath = GetConfig()->StartupContent.SpecularIBL;
             filesystem::path diffPath = GetConfig()->StartupContent.DiffuseIBL;
-            filesystem::path brdfPath = L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\Textures\\BRDF\\BrdfLut.dds";
+            filesystem::path brdfPath = filesystem::path(GetConfig()->StartupContent.MediaRoot) / L"Textures\\BRDF\\BrdfLut.dds";
             std::vector<TextureLoadInfo> texInfo;
             texInfo.reserve(3u);
             texInfo.emplace_back(specPath);

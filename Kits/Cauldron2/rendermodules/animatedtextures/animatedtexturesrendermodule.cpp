@@ -117,11 +117,12 @@ void AnimatedTexturesRenderModule::Init(const json&)
     std::function<void(const std::vector<const Texture*>&, void*)> CompletionCallback =
         [this](const std::vector<const Texture*>& textures, void* additionalParams) { this->TextureLoadComplete(textures, additionalParams); };
 
+    const std::experimental::filesystem::path mediaRoot = GetConfig()->StartupContent.MediaRoot;
     std::vector<TextureLoadInfo> texturesToLoad;
     texturesToLoad.reserve(3u);
-    texturesToLoad.emplace_back(L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\Textures\\AnimatedTextures\\lion.jpg");
-    texturesToLoad.emplace_back(L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\Textures\\AnimatedTextures\\checkerboard.dds");
-    texturesToLoad.emplace_back(L"..\\..\\..\\..\\..\\..\\media\\cauldronmedia\\Textures\\AnimatedTextures\\composition_text.dds");
+    texturesToLoad.emplace_back(mediaRoot / L"Textures\\AnimatedTextures\\lion.jpg");
+    texturesToLoad.emplace_back(mediaRoot / L"Textures\\AnimatedTextures\\checkerboard.dds");
+    texturesToLoad.emplace_back(mediaRoot / L"Textures\\AnimatedTextures\\composition_text.dds");
     GetContentManager()->LoadTextures(texturesToLoad, CompletionCallback);
 
     // Register UI

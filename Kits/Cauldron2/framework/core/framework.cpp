@@ -888,6 +888,12 @@ namespace cauldron
                 m_Config.StartupContent.Camera = StringToWString(loadingContent["Camera"]);
             }
 
+            // Check if we requested a media root
+            if (loadingContent.find("MediaRoot") != loadingContent.end())
+            {
+                m_Config.StartupContent.MediaRoot = StringToWString(loadingContent["MediaRoot"]);
+            }
+
             // Check if we requested a specific exposure
             if (loadingContent.find("SceneExposure") != loadingContent.end())
             {
@@ -1092,6 +1098,16 @@ namespace cauldron
 
         // Parse the command line parameters (these can be used to override config params)
         ParseCmdLine(m_CmdLine.c_str());
+
+        // IBL maps that neither the config nor the command line set are the default ones under the media root
+        CauldronConfig::StartupContentDef& content = m_Config.StartupContent;
+        const filesystem::path mediaRoot = content.MediaRoot;
+        if (content.DiffuseIBL.empty())
+            content.DiffuseIBL = (mediaRoot / L"IBL\\mud_road_puresky_Diffuse.dds").wstring();
+        if (content.SpecularIBL.empty())
+            content.SpecularIBL = (mediaRoot / L"IBL\\mud_road_puresky_Specular.dds").wstring();
+        if (content.SkyMap.empty())
+            content.SkyMap = (mediaRoot / L"IBL\\mud_road_puresky_Specular.dds").wstring();
 
         // GPU timing info is synched to the swapchain and reported with a delay equal to the number of back buffers
         // so we need to set up that delay at the start
