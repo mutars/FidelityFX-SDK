@@ -430,6 +430,11 @@ namespace cauldron
         void RunEnd();
 
         /**
+         * @brief   Sets the delta time every frame gets. Below 0: the wall clock (default). 0: time stands still. Above 0: that many seconds.
+         */
+        void SetFrameStep(double seconds) { m_FrameStep = seconds; }
+
+        /**
          * @brief   Internal implementation accessor.
          */
         const FrameworkInternal* GetImpl() const { return m_pImpl; }
@@ -848,6 +853,7 @@ namespace cauldron
         std::chrono::time_point<std::chrono::system_clock> m_LoadingStartTime;
         std::chrono::time_point<std::chrono::system_clock> m_LastFrameTime;
         double                  m_DeltaTime = 0.0;
+        double                  m_FrameStep = -1.0;                      // Below 0: m_DeltaTime follows the wall clock
         uint64_t                m_FrameID   = static_cast<uint64_t>(-1); // Start at -1 so that the first frame is 0 (as we increment on begin frame)
         CommandList*            m_pCmdListForFrame = nullptr;            // Valid between Begin/EndFrame only
         bool                    m_FrameOpen = false;                     // True between Begin/EndFrame only

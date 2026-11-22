@@ -1919,7 +1919,7 @@ namespace cauldron
 
         // Update frame time (so that it is in seconds)
         std::chrono::time_point<std::chrono::system_clock> now = std::chrono::system_clock::now();
-        m_DeltaTime = std::chrono::duration<double, std::milli>(now - m_LastFrameTime).count() / 1000.0;
+        m_DeltaTime = m_FrameStep < 0.0 ? std::chrono::duration<double, std::milli>(now - m_LastFrameTime).count() / 1000.0 : m_FrameStep;
         m_LastFrameTime = now;
 
 #if defined(_DX12)
