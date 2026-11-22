@@ -49,6 +49,9 @@ namespace cauldron
 
         virtual void Init() override;
         virtual int32_t Run() override;
+        virtual void RunBegin() override;
+        virtual bool PumpMessages() override;
+        virtual void RunEnd() override;
 
         virtual void PreRun() override {}
         virtual void PostRun() override {}
@@ -61,6 +64,7 @@ namespace cauldron
         FrameworkInternal() = delete;
 
         static LRESULT CALLBACK WindowProc(HWND wndHandle, UINT message, WPARAM wParam, LPARAM lParam);
+        bool UpdateAllowed() const;
         void ToggleFullscreen();
         void OnWindowMove();
         void OnResize(uint32_t width, uint32_t height);
@@ -78,6 +82,7 @@ namespace cauldron
         bool             m_sendResizeEvent = false;
         bool             m_Minimized = false;
         bool             m_Quitting = false;
+        int32_t          m_ExitCode = 0;
     };
 
 } // namespace cauldron

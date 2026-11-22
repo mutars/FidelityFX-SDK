@@ -315,6 +315,9 @@ namespace cauldron
 
         virtual void Init() = 0;
         virtual int32_t Run() = 0;
+        virtual void    RunBegin() = 0;
+        virtual bool    PumpMessages() = 0;
+        virtual void    RunEnd() = 0;
         virtual void    PreRun() = 0;
         virtual void    PostRun() = 0;
         virtual void    Shutdown() = 0;
@@ -397,6 +400,31 @@ namespace cauldron
          * @brief   Framework main loop callback. Executes a frame's worth of work.
          */
         void MainLoop();
+
+        /**
+         * @brief   Enters the running state (shows the window). Called by <c><i>Run()</i></c>, or by a host stepping the framework after <c><i>PreRun()</i></c>.
+         */
+        void RunBegin();
+
+        /**
+         * @brief   Dispatches the pending window messages, then applies a pending resize. Returns false once the quit message was received.
+         */
+        bool PumpMessages();
+
+        /**
+         * @brief   First half of <c><i>MainLoop()</i></c>: begins the frame and runs the frame's updates. Returns false when no frame was begun.
+         */
+        bool UpdateFrame();
+
+        /**
+         * @brief   Second half of <c><i>MainLoop()</i></c>: renders and presents the frame <c><i>UpdateFrame()</i></c> began. Returns at once when no frame is open.
+         */
+        void RenderFrame();
+
+        /**
+         * @brief   Destroys the window and unregisters its class. Called by a host stepping the framework, after <c><i>Shutdown()</i></c>.
+         */
+        void RunEnd();
 
         /**
          * @brief   Internal implementation accessor.
@@ -819,6 +847,7 @@ namespace cauldron
         double                  m_DeltaTime = 0.0;
         uint64_t                m_FrameID   = static_cast<uint64_t>(-1); // Start at -1 so that the first frame is 0 (as we increment on begin frame)
         CommandList*            m_pCmdListForFrame = nullptr;            // Valid between Begin/EndFrame only
+        bool                    m_FrameOpen = false;                     // True between Begin/EndFrame only
 
         CommandList*                                       m_pDeviceCmdListForFrame = nullptr;    // Valid between Begin/EndFrame only
         std::vector<CommandList*>                          m_vecCmdListsForFrame;                 // Valid between Begin/EndFrame only

@@ -348,7 +348,7 @@ namespace cauldron
         m_pFramework->FocusGainedEvent();
     }
 
-    int32_t FrameworkInternal::Run()
+    void FrameworkInternal::RunBegin()
     {
         // Show the window if needed
         // (foveaed lab, "RunInBackground": minimized and never active, so the user's keyboard and mouse never reach it)
@@ -393,46 +393,77 @@ namespace cauldron
 
         // Everything is now initialized and we are entering the "running" state
         m_pFramework->m_Running.store(true);
+    }
+
+    int32_t FrameworkInternal::Run()
+    {
+        RunBegin();
 
         // Main loop
-        MSG msg = { 0 };
-        while (msg.message != WM_QUIT)
+        bool running = true;
+        while (running)
         {
             GetDevice()->UpdateAntiLag2();
 
-            // Check to see if any messages are waiting in the queue
-            while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
-            {
-                TranslateMessage(&msg); // Translate keystroke messages into the right format
-                if (msg.message == WM_QUIT) // DispatchMessage resets the msg so the outer loop never sees the QUIT event
-                {
-                    break;
-                }
-                DispatchMessage(&msg);  // Send the message to the WindowProc function
-            }
+            running = PumpMessages();
 
-            // Only update if we aren't minimized and we aren't quitting
-            // (foveaed lab, "RunInBackground": minimized too; OnResize still ignores the minimized size)
-            if ((!m_pFramework->m_pImpl->m_Minimized || m_pFramework->m_Config.RunInBackground) && !m_pFramework->m_pImpl->m_Quitting)
-            {
-                if (m_sendResizeEvent)
-                {
-                    RECT clientRect = {};
-                    GetClientRect(m_WindowHandle, &clientRect);
-                    uint32_t width  = clientRect.right - clientRect.left;
-                    uint32_t height = clientRect.bottom - clientRect.top;
-                    const ResolutionInfo& resInfo = m_pFramework->GetResolutionInfo();
-
-                    if (width != resInfo.DisplayWidth || height != resInfo.DisplayHeight)
-                        OnResize(width, height);
-
-                    m_sendResizeEvent = false;
-                }
+            if (UpdateAllowed())
                 m_pFramework->MainLoop();
-            }
         }
 
-        return static_cast<char>(msg.wParam);
+        return m_ExitCode;
+    }
+
+    bool FrameworkInternal::PumpMessages()
+    {
+        // Check to see if any messages are waiting in the queue
+        bool quit = false;
+        MSG msg = { 0 };
+        while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage(&msg); // Translate keystroke messages into the right format
+            if (msg.message == WM_QUIT) // DispatchMessage resets the msg so the outer loop never sees the QUIT event
+            {
+                m_ExitCode = static_cast<char>(msg.wParam);
+                quit = true;
+                break;
+            }
+            DispatchMessage(&msg);  // Send the message to the WindowProc function
+        }
+
+        if (UpdateAllowed() && m_sendResizeEvent)
+        {
+            RECT clientRect = {};
+            GetClientRect(m_WindowHandle, &clientRect);
+            uint32_t width  = clientRect.right - clientRect.left;
+            uint32_t height = clientRect.bottom - clientRect.top;
+            const ResolutionInfo& resInfo = m_pFramework->GetResolutionInfo();
+
+            if (width != resInfo.DisplayWidth || height != resInfo.DisplayHeight)
+                OnResize(width, height);
+
+            m_sendResizeEvent = false;
+        }
+
+        return !quit;
+    }
+
+    void FrameworkInternal::RunEnd()
+    {
+        DestroyWindow(m_WindowHandle);
+
+        // Remove the quit message the window's destruction posted
+        MSG quitMessage = {};
+        PeekMessageW(&quitMessage, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE);
+
+        UnregisterClassW(s_WINDOW_CLASS_NAME, m_InstanceHandle);
+    }
+
+    // Only update if we aren't minimized and we aren't quitting
+    // (foveaed lab, "RunInBackground": minimized too; OnResize still ignores the minimized size)
+    bool FrameworkInternal::UpdateAllowed() const
+    {
+        return (!m_Minimized || m_pFramework->m_Config.RunInBackground) && !m_Quitting;
     }
 
 } // namespace cauldron

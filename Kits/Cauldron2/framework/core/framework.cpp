@@ -1619,6 +1619,21 @@ namespace cauldron
         return m_pImpl->Run();
     }
 
+    void Framework::RunBegin()
+    {
+        m_pImpl->RunBegin();
+    }
+
+    bool Framework::PumpMessages()
+    {
+        return m_pImpl->PumpMessages();
+    }
+
+    void Framework::RunEnd()
+    {
+        m_pImpl->RunEnd();
+    }
+
     bool Framework::CheckVideoMemoryBudget(bool beforeResize)
     {
         if (!m_VideoMemoryExitMessage.empty())
@@ -1664,11 +1679,18 @@ namespace cauldron
     // Handles updating things outside the scope of the calling sample, and calls the sample's main loop function that controls render flow
     void Framework::MainLoop()
     {
+        if (UpdateFrame())
+            RenderFrame();
+    }
+
+    // First half of the main loop: begins the frame and does all of the frame's updates
+    bool Framework::UpdateFrame()
+    {
         // Ignore temporary staging pressure and begin monitoring once all requested content is resident.
         if (m_pContentManager && !m_pContentManager->IsCurrentlyLoading() && CheckVideoMemoryBudget(false))
         {
             PostQuitMessage(0);
-            return;
+            return false;
         }
 
         // Before doing component/render module updates, offer samples the chance to do any updates
@@ -1717,6 +1739,15 @@ namespace cauldron
         // This can be closed out, new cmd lists will be opened after
         CloseCmdList(m_pCmdListForFrame);
         m_vecCmdListsForFrame.push_back(m_pCmdListForFrame);
+
+        return true;
+    }
+
+    // Second half of the main loop: renders and presents the frame UpdateFrame began
+    void Framework::RenderFrame()
+    {
+        if (!m_FrameOpen)
+            return;
 
         // If the scene is not yet ready, skip to end frame
         if (m_pScene->IsReady())
@@ -1854,6 +1885,7 @@ namespace cauldron
         // create a commandlist to use
         m_pCmdListForFrame = m_pDevice->CreateCommandList(L"BeginFrameGraphicsCmdList", CommandQueue::Graphics);
         SetAllResourceViewHeaps(m_pCmdListForFrame);
+        m_FrameOpen = true;
 
         // Start GPU counters now that we have a cmd list
         m_pProfiler->BeginGPUFrame(m_pCmdListForFrame);
@@ -1920,6 +1952,7 @@ namespace cauldron
         m_pDeviceCmdListForFrame = nullptr;
         m_pCmdListForFrame = nullptr;
         m_vecCmdListsForFrame.clear();
+        m_FrameOpen = false;
 
         // Closes all command lists
         m_pDevice->EndFrame();
