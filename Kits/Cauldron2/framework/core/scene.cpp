@@ -203,12 +203,9 @@ namespace cauldron
         m_SceneInformation.CameraInfo.PrevViewProjectionMatrix  = m_pCurrentCamera->GetPreviousViewProjection();
         m_SceneInformation.CameraInfo.PrevPrevViewProjectionMatrix = m_pCurrentCamera->GetPrevPrevViewProjection();
 
-        m_SceneInformation.CameraInfo.CurrJitter[0] = m_pCurrentCamera->GetProjectionJittered().getCol2().getX();
-        m_SceneInformation.CameraInfo.CurrJitter[1] = m_pCurrentCamera->GetProjectionJittered().getCol2().getY();
-        m_SceneInformation.CameraInfo.PrevJitter[0] = m_pCurrentCamera->GetPrevProjectionJittered().getCol2().getX();
-        m_SceneInformation.CameraInfo.PrevJitter[1] = m_pCurrentCamera->GetPrevProjectionJittered().getCol2().getY();
-        m_SceneInformation.CameraInfo.PrevPrevJitter[0] = m_pCurrentCamera->GetPrevPrevProjectionJittered().getCol2().getX();
-        m_SceneInformation.CameraInfo.PrevPrevJitter[1] = m_pCurrentCamera->GetPrevPrevProjectionJittered().getCol2().getY();
+        m_SceneInformation.CameraInfo.CurrJitter     = m_pCurrentCamera->GetProjectionJitter();
+        m_SceneInformation.CameraInfo.PrevJitter     = m_pCurrentCamera->GetPrevProjectionJitter();
+        m_SceneInformation.CameraInfo.PrevPrevJitter = m_pCurrentCamera->GetPrevPrevProjectionJitter();
 
         m_SceneInformation.CameraInfo.CameraPos = Vec4(m_pCurrentCamera->GetOwner()->GetTransform().getTranslation(), 0.f);
 

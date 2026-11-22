@@ -281,9 +281,23 @@ namespace cauldron
         const Mat4& GetPrevProjectionJittered() const { return m_PrevProjJittered; }
 
         /**
-         * @brief   Gets the camera's jittered projection matrix of two frames ago.
+         * @brief   Gets what the jitter adds to the third column of the projection matrix (x and y). The projection's own off-centre term is not part of it.
          */
-        const Mat4& GetPrevPrevProjectionJittered() const { return m_PrevPrevProjJittered; }
+        Vec2 GetProjectionJitter() const
+        {
+            const Vec4 jitter = m_ProjJittered.getCol2() - m_ProjectionMatrix.getCol2();
+            return Vec2(jitter.getX(), jitter.getY());
+        }
+
+        /**
+         * @brief   Gets the projection jitter of the previous frame.
+         */
+        const Vec2& GetPrevProjectionJitter() const { return m_PrevProjectionJitter; }
+
+        /**
+         * @brief   Gets the projection jitter of two frames ago.
+         */
+        const Vec2& GetPrevPrevProjectionJitter() const { return m_PrevPrevProjectionJitter; }
 
         /**
          * @brief   Gets the camera's jitter offsets.
@@ -420,7 +434,8 @@ namespace cauldron
         Vec2 m_jitterValues     = Vec2(0, 0);
         Mat4 m_ProjJittered     = Mat4::identity();
         Mat4 m_PrevProjJittered = Mat4::identity();
-        Mat4 m_PrevPrevProjJittered = Mat4::identity();
+        Vec2 m_PrevProjectionJitter     = Vec2(0, 0);
+        Vec2 m_PrevPrevProjectionJitter = Vec2(0, 0);
         static CameraJitterCallback s_pSetJitterCallback;
 
         // External view (SetExternalView)

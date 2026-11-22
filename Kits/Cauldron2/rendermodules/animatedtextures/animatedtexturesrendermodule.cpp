@@ -171,8 +171,7 @@ void AnimatedTexturesRenderModule::Execute(double deltaTime, cauldron::CommandLi
     ConstantBufferData cbData;
     cbData.CurrentViewProjection    = camInfo.ViewProjectionMatrix;
     cbData.PreviousViewProjection   = camInfo.PrevViewProjectionMatrix;
-    Vec4 jitterComp                 = cam->GetPrevProjectionJittered().getCol2() - cam->GetProjectionJittered().getCol2();
-    cbData.CameraJitterCompensation = Vec2(jitterComp.getX(), jitterComp.getY());
+    cbData.CameraJitterCompensation = cam->GetPrevProjectionJitter() - cam->GetProjectionJitter();
     cbData.ScrollFactor             = m_scrollFactor;
     cbData.RotationFactor           = m_rotationFactor;
     cbData.Mode                     = (int)textureIndex;
