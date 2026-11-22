@@ -297,6 +297,7 @@ namespace cauldron
         wchar_t* Name;                  ///< Application name to use
         wchar_t* CmdLine;               ///< Command line parameters from application instance
         void*    AdditionalParams;      ///< Additional parameters from application instance
+        const wchar_t* LogFileName = L"Cauldron.log";   ///< Log file to write
     };
 
     /**
