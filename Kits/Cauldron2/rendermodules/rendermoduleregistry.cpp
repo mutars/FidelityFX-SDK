@@ -31,6 +31,7 @@
 #include "lighting/lightingrendermodule.h"
 #include "rastershadow/rastershadowrendermodule.h"
 #include "skydome/skydomerendermodule.h"
+#include "solidrect/solidrectrendermodule.h"
 #include "taa/taarendermodule.h"
 #include "translucency/translucencyrendermodule.h"
 #include "animatedtextures/animatedtexturesrendermodule.h"
@@ -50,6 +51,7 @@ namespace rendermodule
         RenderModuleFactory::RegisterModule<TAARenderModule>("TAARenderModule");
         RenderModuleFactory::RegisterModule<TranslucencyRenderModule>("TranslucencyRenderModule");
         RenderModuleFactory::RegisterModule<AnimatedTexturesRenderModule>("AnimatedTexturesRenderModule");
+        RenderModuleFactory::RegisterModule<SolidRectRenderModule>("SolidRectRenderModule");
     }
 
 } // namespace rendermodule
