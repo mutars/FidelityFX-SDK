@@ -25,6 +25,8 @@
 #include "helpers.h"
 #include "log.h"
 
+#include <atomic>
+#include <mutex>
 #include <string>
 
 #if defined(_WINDOWS)
@@ -63,6 +65,24 @@
 
 namespace cauldron
 {
+    /// Process-wide error reporting state: whether errors show a message box, and the message of the last critical error.
+    inline std::atomic_bool g_ErrorDialogsEnabled = true;
+    inline std::mutex       g_CriticalErrorMutex;
+    inline std::wstring     g_CriticalErrorMessage;
+
+    /// Turns the message boxes of <c><i>CauldronCritical</i></c> and <c><i>CauldronError</i></c> on (default) or off (they only log). Can be called before the <c><i>Framework</i></c> exists.
+    inline void EnableErrorDialogs(bool enabled) { g_ErrorDialogsEnabled.store(enabled); }
+
+    /// Query whether <c><i>CauldronCritical</i></c> and <c><i>CauldronError</i></c> show a message box.
+    inline bool ErrorDialogsEnabled() { return g_ErrorDialogsEnabled.load(); }
+
+    /// Gets the message of the last <c><i>CauldronCritical</i></c> (empty when there was none).
+    inline std::wstring GetCriticalErrorMessage()
+    {
+        std::lock_guard<std::mutex> lock(g_CriticalErrorMutex);
+        return g_CriticalErrorMessage;
+    }
+
 #if defined(_WINDOWS)
 
     /// Throw an error if we encounter program crashing error in Windows.
@@ -84,7 +104,12 @@ namespace cauldron
         va_end(args);
 
         Log::Write(LOGLEVEL_FATAL, buffer);
-        MessageBoxW(NULL, buffer, L"Critical Error", MB_OK);
+        {
+            std::lock_guard<std::mutex> lock(g_CriticalErrorMutex);
+            g_CriticalErrorMessage = buffer;
+        }
+        if (ErrorDialogsEnabled())
+            MessageBoxW(NULL, buffer, L"Critical Error", MB_OK);
         throw 1;
     }
 
@@ -124,7 +149,8 @@ namespace cauldron
 
         Log::Write(LOGLEVEL_ERROR, buffer);
 #if defined(_DEBUG)
-        MessageBoxW(NULL, buffer, L"Error", MB_OK);
+        if (ErrorDialogsEnabled())
+            MessageBoxW(NULL, buffer, L"Error", MB_OK);
 #endif // #if defined(_DEBUG)
     }
 
