@@ -52,6 +52,7 @@ namespace cauldron
         virtual void RunBegin() override;
         virtual bool PumpMessages() override;
         virtual void RunEnd() override;
+        virtual void ResizeDisplay(uint32_t width, uint32_t height) override { OnResize(width, height); }
 
         virtual void PreRun() override {}
         virtual void PostRun() override {}

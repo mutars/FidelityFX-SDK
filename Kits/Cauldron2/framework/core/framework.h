@@ -322,6 +322,7 @@ namespace cauldron
         virtual void    RunBegin() = 0;
         virtual bool    PumpMessages() = 0;
         virtual void    RunEnd() = 0;
+        virtual void    ResizeDisplay(uint32_t width, uint32_t height) = 0;
         virtual void    PreRun() = 0;
         virtual void    PostRun() = 0;
         virtual void    Shutdown() = 0;
@@ -434,6 +435,11 @@ namespace cauldron
          * @brief   Sets the delta time every frame gets. Below 0: the wall clock (default). 0: time stands still. Above 0: that many seconds.
          */
         void SetFrameStep(double seconds) { m_FrameStep = seconds; }
+
+        /**
+         * @brief   Resizes the swap chain and every resolution-dependent resource to a new display size, as a window resize does. The window keeps its size. Call between frames.
+         */
+        void ResizeDisplay(uint32_t width, uint32_t height);
 
         /**
          * @brief   Internal implementation accessor.

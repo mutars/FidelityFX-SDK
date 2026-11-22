@@ -1655,6 +1655,12 @@ namespace cauldron
         m_pImpl->RunEnd();
     }
 
+    void Framework::ResizeDisplay(uint32_t width, uint32_t height)
+    {
+        CauldronAssert(ASSERT_CRITICAL, !m_FrameOpen, L"Cauldron: ResizeDisplay: a frame is open. Resize between frames.");
+        m_pImpl->ResizeDisplay(width, height);
+    }
+
     bool Framework::CheckVideoMemoryBudget(bool beforeResize)
     {
         if (!m_Config.VideoMemoryBudgetCheck)
