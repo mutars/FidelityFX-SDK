@@ -339,6 +339,8 @@ FSRRenderModule::~FSRRenderModule()
         }
         RestoreApplicationSwapChain(false);
     }
+
+    CameraComponent::SetJitterCallbackFunc(nullptr);
 }
 
 void FSRRenderModule::EnableModule(bool enabled)

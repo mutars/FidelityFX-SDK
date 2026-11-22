@@ -253,6 +253,7 @@ namespace cauldron
         delete m_pDevice;
         delete m_pTaskManager;
         delete m_pImpl;
+        g_pFrameworkInstance = nullptr;
     }
 
     void Framework::Init()
