@@ -794,6 +794,7 @@ namespace cauldron
         NO_MOVE(Framework);
 
         int CreateRenderResources();
+        void InitializeUISwapChainTextures();
         void RegisterComponentsAndModules();
         RenderModule* GetRenderModule(uint32_t order);
         bool AreDependenciesPresent(const std::set<std::string>&, const std::set<std::string>&) const;
@@ -890,6 +891,7 @@ namespace cauldron
         UploadHeap*             m_pUploadHeap            = nullptr;
         DynamicBufferPool*      m_pDynamicBufferPool     = nullptr;
         DynamicResourcePool*    m_pDynamicResourcePool   = nullptr;
+        std::vector<const Texture*> m_UISwapChainTextures = {};
         ShadowMapResourcePool*  m_pShadowMapResourcePool = nullptr;
         InputManager*           m_pInputManager          = nullptr;
         UIManager*              m_pUIManager             = nullptr;

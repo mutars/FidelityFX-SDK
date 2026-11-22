@@ -1164,6 +1164,9 @@ namespace cauldron
                 pListener->OnResourceResized();
         }
 
+        // The resize recreated the UI/swap chain textures uninitialized
+        InitializeUISwapChainTextures();
+
         // Handle any render module resize callbacks
         for (auto& rm : m_RenderModules)
             rm->OnResize(m_ResolutionInfo);
@@ -2228,9 +2231,40 @@ namespace cauldron
             uiTextureDesc.Name = texName;
             const Texture* pRenderTarget = m_pDynamicResourcePool->CreateRenderTexture(&uiTextureDesc, resizeFunc);
             CauldronAssert(ASSERT_CRITICAL, pRenderTarget, L"Could not create render target %ls", texName);
+            m_UISwapChainTextures.push_back(pRenderTarget);
         }
+        InitializeUISwapChainTextures();
         
         return 0;
+    }
+
+    void Framework::InitializeUISwapChainTextures()
+    {
+        // Placed render targets must be initialized with a clear, discard or copy before any other operation.
+        // The tone mapper writes the swap chain proxy through a UAV, so clear these textures once they are (re)created.
+        std::vector<CommandList*> cmdLists(1);
+        cmdLists[0] = m_pDevice->CreateCommandList(L"InitializeUISwapChainTexturesCmdList", CommandQueue::Graphics);
+
+        const float clearColor[4] = { 0.f, 0.f, 0.f, 0.f };
+        for (const Texture* pTexture : m_UISwapChainTextures)
+        {
+            Barrier barrier = Barrier::Transition(pTexture->GetResource(),
+                ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource,
+                ResourceState::RenderTargetResource);
+            ResourceBarrier(cmdLists[0], 1, &barrier);
+
+            const ResourceViewInfo rtv = m_pRasterViewAllocator->RequestRasterView(pTexture, ViewDimension::Texture2D)->GetResourceView();
+            ClearRenderTarget(cmdLists[0], &rtv, clearColor);
+
+            barrier = Barrier::Transition(pTexture->GetResource(),
+                ResourceState::RenderTargetResource,
+                ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
+            ResourceBarrier(cmdLists[0], 1, &barrier);
+        }
+
+        CloseCmdList(cmdLists[0]);
+        m_pDevice->ExecuteCommandListsImmediate(cmdLists, CommandQueue::Graphics);
+        delete cmdLists[0];
     }
 
     const Texture* Framework::GetRenderTexture(const wchar_t* name) const

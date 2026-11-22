@@ -88,7 +88,7 @@ struct GBufferOutput
     float4 Normals              : SV_Target1;
     float4 AoRoughnessMetallic  : SV_Target2;
 #ifdef HAS_MOTION_VECTORS_RT
-    float3 MotionVectors : TARGET(HAS_MOTION_VECTORS_RT);
+    float4 MotionVectors : TARGET(HAS_MOTION_VECTORS_RT);
 #endif // HAS_MOTION_VECTORS_RT
 #ifdef HAS_TWO_FRAME_MOTION_VECTORS_RT
     float2 TwoFrameMotionVectors : TARGET(HAS_TWO_FRAME_MOTION_VECTORS_RT);
@@ -138,6 +138,9 @@ GBufferOutput MainPS(VS_SURFACE_OUTPUT SurfaceInput
     // Signed linear depth delta
     GBuffer.MotionVectors.z = (-SurfaceInput.PrevPosition.w) - (-SurfaceInput.CurPosition.w);
     
+    // The target has four channels, nothing reads the last one
+    GBuffer.MotionVectors.w = 0.f;
+
 #endif // HAS_MOTION_VECTORS_RT
 
 #ifdef HAS_TWO_FRAME_MOTION_VECTORS_RT
