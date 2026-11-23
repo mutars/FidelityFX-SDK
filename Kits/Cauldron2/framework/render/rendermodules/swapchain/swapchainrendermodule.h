@@ -46,10 +46,20 @@ namespace cauldron
         virtual void Init(const json& initData) override;
         virtual void Execute(double deltaTime, CommandList* pCmdList) override;
 
+        /**
+         * @brief   Composes the given display-size texture, premultiplied, over the image the module copies to
+         *          the back buffer, from the next frame on: rgb = overlay.rgb + image.rgb * (1 - overlay.a).
+         *          The texture is read in a shader read state. Nullptr returns the module to the plain copy.
+         *          Call it outside a frame; the first texture builds the compose pipeline.
+         */
+        void SetOverlayTexture(const Texture* pOverlay);
+
     private:
         // No copy, No move
         NO_COPY(SwapChainRenderModule)
         NO_MOVE(SwapChainRenderModule)
+
+        void InitOverlayPipeline();
 
     private:
 
@@ -62,6 +72,11 @@ namespace cauldron
         const SwapChainRenderTarget*    m_pRenderTarget  = nullptr;
         const Texture*                  m_pTexture       = nullptr;
         float                           m_pBackbufferClearColor[4];
+
+        RootSignature*                  m_pOverlayRootSignature = nullptr;
+        PipelineObject*                 m_pOverlayPipelineObj   = nullptr;
+        ParameterSet*                   m_pOverlayParameters    = nullptr;
+        const Texture*                  m_pOverlayTexture       = nullptr;
     };
 
 } // namespace cauldron

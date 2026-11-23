@@ -242,6 +242,7 @@ xcopy /y $(ProjectDir)..\..\OpenSource\amd\ags\amd_ags_x64.dll $(SolutionDir)$(O
     <ClCompile Include="..\rendermodules\rastershadow\rastershadowrendermodule.cpp" />
     <ClCompile Include="..\rendermodules\rendermoduleregistry.cpp" />
     <ClCompile Include="..\rendermodules\skydome\skydomerendermodule.cpp" />
+    <ClCompile Include="..\rendermodules\hostpass\hostpassrendermodule.cpp" />
     <ClCompile Include="..\rendermodules\solidrect\solidrectrendermodule.cpp" />
     <ClCompile Include="..\rendermodules\taa\taarendermodule.cpp" />
     <ClCompile Include="..\rendermodules\translucency\translucencyrendermodule.cpp" />
@@ -401,6 +402,7 @@ xcopy /y $(ProjectDir)..\..\OpenSource\amd\ags\amd_ags_x64.dll $(SolutionDir)$(O
     <ClInclude Include="..\rendermodules\rendermoduleregistry.h" />
     <ClInclude Include="..\rendermodules\skydome\shaders\skydomecommon.h" />
     <ClInclude Include="..\rendermodules\skydome\skydomerendermodule.h" />
+    <ClInclude Include="..\rendermodules\hostpass\hostpassrendermodule.h" />
     <ClInclude Include="..\rendermodules\solidrect\solidrectrendermodule.h" />
     <ClInclude Include="..\rendermodules\taa\shaders\taacommon.h" />
     <ClInclude Include="..\rendermodules\taa\taarendermodule.h" />

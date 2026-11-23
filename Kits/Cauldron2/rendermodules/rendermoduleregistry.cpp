@@ -28,6 +28,7 @@
 // Cauldron render modules
 #include "gbuffer/gbufferrendermodule.h"
 #include "gpuparticle/gpuparticlerendermodule.h"
+#include "hostpass/hostpassrendermodule.h"
 #include "lighting/lightingrendermodule.h"
 #include "rastershadow/rastershadowrendermodule.h"
 #include "skydome/skydomerendermodule.h"
@@ -52,6 +53,7 @@ namespace rendermodule
         RenderModuleFactory::RegisterModule<TranslucencyRenderModule>("TranslucencyRenderModule");
         RenderModuleFactory::RegisterModule<AnimatedTexturesRenderModule>("AnimatedTexturesRenderModule");
         RenderModuleFactory::RegisterModule<SolidRectRenderModule>("SolidRectRenderModule");
+        RenderModuleFactory::RegisterModule<HostPassRenderModule>("HostPassRenderModule");
     }
 
 } // namespace rendermodule

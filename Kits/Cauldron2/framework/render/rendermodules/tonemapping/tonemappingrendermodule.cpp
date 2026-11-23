@@ -303,6 +303,8 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
             ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
         ResourceBarrier(pCmdList, static_cast<uint32_t>(tonemmaperTransitionBarriers.size()), tonemmaperTransitionBarriers.data());
 
+        // The scene's exposure may change from frame to frame
+        m_TonemapperConstantData.Exposure = GetScene()->GetSceneExposure();
         m_TonemapperConstantData.MonitorDisplayMode = GetFramework()->GetSwapChain()->GetSwapChainDisplayMode();
         m_TonemapperConstantData.DisplayMaxLuminance = GetFramework()->GetSwapChain()->GetHDRMetaData().MaxLuminance;
 

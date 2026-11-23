@@ -38,6 +38,9 @@
     <Filter Include="Source Files\Rendermodules\Skydome">
       <UniqueIdentifier>{d6d4c20d-a2d2-47cc-9178-4cd470a38797}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Rendermodules\HostPass">
+      <UniqueIdentifier>{2d42c497-5c41-4511-961e-72311b26b347}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Rendermodules\SolidRect">
       <UniqueIdentifier>{d2ff4498-b4b5-41b2-9e4a-9da8cfef1e45}</UniqueIdentifier>
     </Filter>
@@ -144,6 +147,9 @@
     </ClCompile>
     <ClCompile Include="..\rendermodules\skydome\skydomerendermodule.cpp">
       <Filter>Source Files\Rendermodules\Skydome</Filter>
+    </ClCompile>
+    <ClCompile Include="..\rendermodules\hostpass\hostpassrendermodule.cpp">
+      <Filter>Source Files\Rendermodules\HostPass</Filter>
     </ClCompile>
     <ClCompile Include="..\rendermodules\solidrect\solidrectrendermodule.cpp">
       <Filter>Source Files\Rendermodules\SolidRect</Filter>
@@ -440,6 +446,9 @@
     </ClInclude>
     <ClInclude Include="..\rendermodules\skydome\skydomerendermodule.h">
       <Filter>Source Files\Rendermodules\Skydome</Filter>
+    </ClInclude>
+    <ClInclude Include="..\rendermodules\hostpass\hostpassrendermodule.h">
+      <Filter>Source Files\Rendermodules\HostPass</Filter>
     </ClInclude>
     <ClInclude Include="..\rendermodules\solidrect\solidrectrendermodule.h">
       <Filter>Source Files\Rendermodules\SolidRect</Filter>
