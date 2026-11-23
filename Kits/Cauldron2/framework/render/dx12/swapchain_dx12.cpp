@@ -95,19 +95,11 @@ namespace cauldron
         MSComPtr<IDXGIFactory6> pFactory;
         CauldronThrowOnFail(CreateDXGIFactory1(IID_PPV_ARGS(&pFactory)));
 
-        // Setup swap chain description
-        m_SwapChainDesc1 = {};
-        m_SwapChainDesc1.BufferCount = pConfig->BackBufferCount;
-        m_SwapChainDesc1.Width = pConfig->Width;
-        m_SwapChainDesc1.Height = pConfig->Height;
-        m_SwapChainDesc1.Format = GetDXGIFormat(m_SwapChainFormat);
-        m_SwapChainDesc1.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        m_SwapChainDesc1.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; // use most optimized mode
-        m_SwapChainDesc1.SampleDesc.Count = 1;
-
         // Query tearing support
         CauldronWarnOnFail(pFactory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &m_TearingSupported, sizeof(BOOL))); // Must use sizeof(BOOL) or will not query properly
-        m_SwapChainDesc1.Flags = (m_TearingSupported) ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+
+        // Setup swap chain description
+        m_SwapChainDesc1 = CreationDesc(pConfig->Width, pConfig->Height);
 
         // Set VSync status
         m_VSyncEnabled = pConfig->Vsync;
@@ -134,12 +126,30 @@ namespace cauldron
 
     SwapChainInternal::~SwapChainInternal()
     {
+        if (m_pPresentQueue)
+            m_pPresentQueue->Flush();
+    }
+
+    DXGI_SWAP_CHAIN_DESC1 SwapChainInternal::CreationDesc(uint32_t width, uint32_t height) const
+    {
+        DXGI_SWAP_CHAIN_DESC1 desc = {};
+        desc.BufferCount = GetConfig()->BackBufferCount;
+        desc.Width = width;
+        desc.Height = height;
+        desc.Format = GetDXGIFormat(m_SwapChainFormat);
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; // use most optimized mode
+        desc.SampleDesc.Count = 1;
+        desc.Flags = (m_TearingSupported) ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+        return desc;
     }
 
     void SwapChainInternal::OnResize(uint32_t width, uint32_t height)
     {
+        CauldronAssert(ASSERT_CRITICAL, m_pSwapChain != nullptr, L"No swap chain to resize: its replacement was refused.");
+
         // Delete our current render targets
-        DestroySwapChainRenderTargets();
+        ReleaseSwapChainRenderTargets();
 
         // Refresh buffer count from the actual swapchain in case it was replaced (e.g. FG proxy); always
         // preserve ALLOW_TEARING from our own cached descriptor so the proxy's GetDesc1 cannot silently drop it.
@@ -165,6 +175,8 @@ namespace cauldron
 
     void SwapChainInternal::WaitForSwapChain()
     {
+        CauldronAssert(ASSERT_CRITICAL, m_pSwapChain != nullptr, L"No swap chain to render into: its replacement was refused.");
+
         m_CurrentBackBuffer = static_cast<uint8_t>(m_pSwapChain->GetCurrentBackBufferIndex());
         m_pRenderTarget->SetCurrentBackBufferIndex(m_CurrentBackBuffer);
 
@@ -176,8 +188,98 @@ namespace cauldron
 
     void SwapChainInternal::Present()
     {
+        if (m_OnPresentQueue)
+            m_pPresentQueue->CopyToBackBuffer(m_pRenderTarget->GetCurrentResource()->GetImpl()->DX12Resource(), m_PresentQueueBackBuffers[m_CurrentBackBuffer].Get());
+
         uint64_t signalValue = GetDevice()->PresentSwapChain(this);
         m_BackBufferFences[m_CurrentBackBuffer] = signalValue;
+
+        if (m_pSecondarySwapChain)
+            CauldronErrorOnFail(m_pSecondarySwapChain->Present(0, 0));
+    }
+
+    HRESULT SwapChainInternal::Recreate(bool keepOldSwapChain, bool onPresentQueue)
+    {
+        if (!m_pSwapChain)
+            return E_UNEXPECTED;
+
+        GetDevice()->FlushAllCommandQueues();
+
+        const DXGI_SWAP_CHAIN_DESC1 desc = CreationDesc(m_SwapChainDesc1.Width, m_SwapChainDesc1.Height);
+        if (keepOldSwapChain)
+            m_pKeptSwapChain = m_pSwapChain;
+        SetDXGISwapChain(nullptr);
+
+        m_OnPresentQueue = onPresentQueue;
+        ID3D12CommandQueue* pQueue = GetDevice()->GetImpl()->DX12CmdQueue(CommandQueue::Graphics);
+        if (m_OnPresentQueue)
+        {
+            if (!m_pPresentQueue)
+                m_pPresentQueue = std::make_unique<PresentQueue>();
+            pQueue = m_pPresentQueue->DX12CmdQueue();
+        }
+
+        MSComPtr<IDXGIFactory6> pFactory;
+        CauldronThrowOnFail(CreateDXGIFactory1(IID_PPV_ARGS(&pFactory)));
+
+        const HWND windowHandle = GetFramework()->GetImpl()->GetHWND();
+        MSComPtr<IDXGISwapChain1> pSwapChain1;
+        const HRESULT created = pFactory->CreateSwapChainForHwnd(pQueue, windowHandle, &desc, nullptr, nullptr, &pSwapChain1);
+        if (FAILED(created))
+            return created;
+
+        CauldronErrorOnFail(pFactory->MakeWindowAssociation(windowHandle, DXGI_MWA_NO_ALT_ENTER));
+
+        MSComPtr<IDXGISwapChain4> pSwapChain4;
+        CauldronThrowOnFail(pSwapChain1.As(&pSwapChain4));
+        SetDXGISwapChain(pSwapChain4.Get());
+        SetHDRMetadataAndColorspace();
+        return S_OK;
+    }
+
+    bool SwapChainInternal::ReleaseKeptSwapChain()
+    {
+        if (!m_pKeptSwapChain)
+            return false;
+
+        m_pKeptSwapChain.Reset();
+        return true;
+    }
+
+    HRESULT SwapChainInternal::CreateSecondarySwapChain(HWND windowHandle, uint32_t width, uint32_t height)
+    {
+        if (m_pSecondarySwapChain)
+            return E_UNEXPECTED;
+
+        DXGI_SWAP_CHAIN_DESC1 desc = {};
+        desc.Width = width;
+        desc.Height = height;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 2;
+        desc.SampleDesc.Count = 1;
+        desc.Scaling = DXGI_SCALING_STRETCH;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+
+        MSComPtr<IDXGIFactory6> pFactory;
+        CauldronThrowOnFail(CreateDXGIFactory1(IID_PPV_ARGS(&pFactory)));
+
+        MSComPtr<IDXGISwapChain1> pSwapChain1;
+        const HRESULT created = pFactory->CreateSwapChainForHwnd(GetDevice()->GetImpl()->DX12CmdQueue(CommandQueue::Graphics), windowHandle, &desc, nullptr, nullptr, &pSwapChain1);
+        if (SUCCEEDED(created))
+            m_pSecondarySwapChain = pSwapChain1;
+        return created;
+    }
+
+    bool SwapChainInternal::DestroySecondarySwapChain()
+    {
+        if (!m_pSecondarySwapChain)
+            return false;
+
+        GetDevice()->FlushQueue(CommandQueue::Graphics);
+        m_pSecondarySwapChain.Reset();
+        return true;
     }
 
     void SwapChainInternal::EnumerateOutputs()
@@ -211,7 +313,7 @@ namespace cauldron
         }
         else
         {
-            DestroySwapChainRenderTargets();
+            ReleaseSwapChainRenderTargets();
             m_pSwapChain = pDxgiSwapChain;
         }
     }
@@ -434,8 +536,20 @@ namespace cauldron
             pBackBuffer->SetName(name.c_str());
 
             GPUResourceInitParams initParams = {};
-            initParams.pResource = pBackBuffer;
-            initParams.type = GPUResourceType::Swapchain;
+            if (m_OnPresentQueue)
+            {
+                m_PresentQueueBackBuffers.emplace_back();
+                m_PresentQueueBackBuffers.back().Attach(pBackBuffer);
+                initParams.resourceDesc = pBackBuffer->GetDesc();
+                initParams.heapType = D3D12_HEAP_TYPE_DEFAULT;
+                initParams.type = GPUResourceType::Texture;
+                name = L"ReplacementBackBuffer " + std::to_wstring(i);
+            }
+            else
+            {
+                initParams.pResource = pBackBuffer;
+                initParams.type = GPUResourceType::Swapchain;
+            }
 
             // Create the GPU resource
             resourceArray.push_back(GPUResource::CreateGPUResource(name.c_str(), nullptr, ResourceState::Present, &initParams, true));
@@ -453,6 +567,75 @@ namespace cauldron
             GetResourceViewAllocator()->AllocateCPURenderViews(&m_pSwapChainRTV, m_SwapChainDesc1.BufferCount);
         for (uint32_t i = 0; i < m_SwapChainDesc1.BufferCount; ++i)
             m_pSwapChainRTV->BindTextureResource(m_pRenderTarget->GetResource(i), m_pRenderTarget->GetDesc(), ResourceViewType::RTV, ViewDimension::Texture2D, 0, 1, 0, i);
+    }
+
+    void SwapChainInternal::ReleaseSwapChainRenderTargets()
+    {
+        if (m_pPresentQueue)
+            m_pPresentQueue->Flush();
+        DestroySwapChainRenderTargets();
+        m_PresentQueueBackBuffers.clear();
+    }
+
+    SwapChainInternal::PresentQueue::PresentQueue()
+    {
+        ID3D12Device* pDevice = GetDevice()->GetImpl()->DX12Device();
+
+        D3D12_COMMAND_QUEUE_DESC queueDesc = {};
+        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
+        CauldronThrowOnFail(pDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_pQueue)));
+        m_pQueue->SetName(L"CauldronPresentQueue");
+
+        CauldronThrowOnFail(pDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_pRenderFence)));
+        CauldronThrowOnFail(pDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_pCopyFence)));
+        m_CopyEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        CauldronAssert(ASSERT_CRITICAL, m_CopyEvent != nullptr, L"Could not create the present queue's copy event.");
+
+        CauldronThrowOnFail(pDevice->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_pCopyAllocator)));
+        CauldronThrowOnFail(pDevice->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_pCopyAllocator.Get(), nullptr, IID_PPV_ARGS(&m_pCopyList)));
+        CauldronThrowOnFail(m_pCopyList->Close());
+    }
+
+    SwapChainInternal::PresentQueue::~PresentQueue()
+    {
+        CloseHandle(m_CopyEvent);
+    }
+
+    void SwapChainInternal::PresentQueue::CopyToBackBuffer(ID3D12Resource* pSource, ID3D12Resource* pBackBuffer)
+    {
+        CauldronThrowOnFail(GetDevice()->GetImpl()->DX12CmdQueue(CommandQueue::Graphics)->Signal(m_pRenderFence.Get(), ++m_RenderFenceValue));
+        CauldronThrowOnFail(m_pQueue->Wait(m_pRenderFence.Get(), m_RenderFenceValue));
+
+        WaitForCopy();
+        CauldronThrowOnFail(m_pCopyAllocator->Reset());
+        CauldronThrowOnFail(m_pCopyList->Reset(m_pCopyAllocator.Get(), nullptr));
+
+        D3D12_RESOURCE_BARRIER barrier = CD3DX12_RESOURCE_BARRIER::Transition(pBackBuffer, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+        m_pCopyList->ResourceBarrier(1, &barrier);
+        m_pCopyList->CopyResource(pBackBuffer, pSource);
+        barrier = CD3DX12_RESOURCE_BARRIER::Transition(pBackBuffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+        m_pCopyList->ResourceBarrier(1, &barrier);
+        CauldronThrowOnFail(m_pCopyList->Close());
+
+        ID3D12CommandList* pCopyLists[] = { m_pCopyList.Get() };
+        m_pQueue->ExecuteCommandLists(1, pCopyLists);
+        CauldronThrowOnFail(m_pQueue->Signal(m_pCopyFence.Get(), ++m_CopyFenceValue));
+    }
+
+    void SwapChainInternal::PresentQueue::Flush()
+    {
+        if (SUCCEEDED(m_pQueue->Signal(m_pCopyFence.Get(), m_CopyFenceValue + 1)))
+            ++m_CopyFenceValue;
+        WaitForCopy();
+    }
+
+    void SwapChainInternal::PresentQueue::WaitForCopy()
+    {
+        if (m_pCopyFence->GetCompletedValue() >= m_CopyFenceValue)
+            return;
+        m_pCopyFence->SetEventOnCompletion(m_CopyFenceValue, m_CopyEvent);
+        WaitForSingleObject(m_CopyEvent, INFINITE);
     }
 
     // Compute the overlay area of two rectangles, A and B.

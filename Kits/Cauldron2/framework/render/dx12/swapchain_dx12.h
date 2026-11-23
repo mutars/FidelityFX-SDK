@@ -25,7 +25,10 @@
 #include "../swapchain.h"
 #include "defines_dx12.h"
 
+#include <directx/d3d12.h>
 #include <dxgi1_6.h>
+
+#include <memory>
 
 namespace cauldron
 {
@@ -36,6 +39,12 @@ namespace cauldron
         IDXGISwapChain4* DX12SwapChain() { return m_pSwapChain.Get(); }
 
         void SetDXGISwapChain(IDXGISwapChain4* pDxgiSwapChain);
+
+        HRESULT Recreate(bool keepOldSwapChain, bool onPresentQueue);
+        bool ReleaseKeptSwapChain();
+
+        HRESULT CreateSecondarySwapChain(HWND windowHandle, uint32_t width, uint32_t height);
+        bool DestroySecondarySwapChain();
 
         virtual void GetLastPresentCount(UINT* pLastPresentCount)
         {
@@ -63,11 +72,37 @@ namespace cauldron
         const DXGI_SWAP_CHAIN_FULLSCREEN_DESC& DX12SwapChainFullScreenDesc() const { return m_FullscreenDesc; }
 
     private:
+        class PresentQueue
+        {
+        public:
+            PresentQueue();
+            ~PresentQueue();
+
+            ID3D12CommandQueue* DX12CmdQueue() { return m_pQueue.Get(); }
+
+            void CopyToBackBuffer(ID3D12Resource* pSource, ID3D12Resource* pBackBuffer);
+            void Flush();
+
+        private:
+            void WaitForCopy();
+
+            MSComPtr<ID3D12CommandQueue>        m_pQueue          = nullptr;
+            MSComPtr<ID3D12Fence>               m_pRenderFence    = nullptr;
+            uint64_t                            m_RenderFenceValue = 0;
+            MSComPtr<ID3D12Fence>               m_pCopyFence      = nullptr;
+            uint64_t                            m_CopyFenceValue  = 0;
+            HANDLE                              m_CopyEvent       = nullptr;
+            MSComPtr<ID3D12CommandAllocator>    m_pCopyAllocator  = nullptr;
+            MSComPtr<ID3D12GraphicsCommandList> m_pCopyList       = nullptr;
+        };
+
         friend class SwapChain;
         SwapChainInternal();
         virtual ~SwapChainInternal();
 
         virtual void CreateSwapChainRenderTargets() override;
+        void ReleaseSwapChainRenderTargets();
+        DXGI_SWAP_CHAIN_DESC1 CreationDesc(uint32_t width, uint32_t height) const;
 
         bool IntersectWindowAndOutput(RECT windowRect, RECT outputRect, float& bestIntersectArea);
 
@@ -75,6 +110,12 @@ namespace cauldron
         // Internal members
         friend class DeviceInternal;
         MSComPtr<IDXGISwapChain4>           m_pSwapChain    = nullptr;
+        MSComPtr<IDXGISwapChain4>           m_pKeptSwapChain = nullptr;
+        MSComPtr<IDXGISwapChain1>           m_pSecondarySwapChain = nullptr;
+
+        std::unique_ptr<PresentQueue>         m_pPresentQueue = nullptr;
+        bool                                  m_OnPresentQueue = false;
+        std::vector<MSComPtr<ID3D12Resource>> m_PresentQueueBackBuffers = {};
 
 
         DXGI_SWAP_CHAIN_DESC                m_SwapChainDesc = {};

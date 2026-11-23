@@ -105,8 +105,34 @@ namespace cauldron
         m_Monitor = MonitorFromWindow(m_WindowHandle, MONITOR_DEFAULTTONEAREST);
     }
 
+    void FrameworkInternal::SetHWND(HWND windowHandle)
+    {
+        m_WindowHandle = windowHandle;
+        m_Monitor = MonitorFromWindow(m_WindowHandle, MONITOR_DEFAULTTONEAREST);
+    }
+
+    HWND FrameworkInternal::CreateAdditionalWindow(const RECT& windowRect) const
+    {
+        return CreateWindowExW(0,
+            s_WINDOW_CLASS_NAME,
+            m_pFramework->m_Name.c_str(),
+            m_WindowStyle,
+            windowRect.left,
+            windowRect.top,
+            windowRect.right - windowRect.left,
+            windowRect.bottom - windowRect.top,
+            0,
+            0,
+            m_InstanceHandle,
+            0);
+    }
+
     LRESULT CALLBACK FrameworkInternal::WindowProc(HWND wndHandle, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        const HWND frameworkWindow = GetFramework()->m_pImpl->m_WindowHandle;
+        if (frameworkWindow != 0 && wndHandle != frameworkWindow)
+            return DefWindowProcW(wndHandle, message, wParam, lParam);
+
         // foveaed lab, "IgnoreUserInput" (keyboardless mode): keyboard and mouse messages reach neither the UI nor the
         // framework's own keys (Esc quits, Alt+Enter toggles full screen). Windows handles them as for any window.
         const bool userInput = (message >= WM_KEYFIRST && message <= WM_KEYLAST) || (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||

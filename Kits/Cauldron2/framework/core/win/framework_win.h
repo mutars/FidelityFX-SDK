@@ -79,6 +79,8 @@ namespace cauldron
         virtual void Shutdown() override {}
 
         const HWND GetHWND() const { return m_WindowHandle; }
+        void SetHWND(HWND windowHandle);
+        HWND CreateAdditionalWindow(const RECT& windowRect) const;
         const PresentationMode GetPresentationMode() const { return m_PresentationMode; }
         ResizeSource GetResizeSource() const { return m_ResizeSource; }
 
