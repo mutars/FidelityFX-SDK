@@ -163,6 +163,7 @@ namespace cauldron
         bool AntiLag2 : 1;
         bool RunInBackground : 1; // foveaed lab: keep rendering when minimized, read the window thread's input when not in front, no power throttling
         bool IgnoreUserInput : 1; // foveaed lab, keyboardless mode: no keyboard, mouse or game pad input reaches the sample or its UI
+        bool GamePadInBackground : 1;
         bool ShowUI : 1;          // The tabbed, performance and output dialogs are drawn (F1, F2 and F3 toggle each)
         bool VideoMemoryBudgetCheck : 1; // The application closes when its local video memory usage stays over the budget
 
@@ -195,6 +196,7 @@ namespace cauldron
         // Non-binary data
 
         std::string MotionVectorGeneration = "";
+        std::string GamePadApi = "XInput";
 
         // FPS limiter
         uint32_t LimitedFrameRate = 240;

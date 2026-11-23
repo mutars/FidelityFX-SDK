@@ -25,11 +25,26 @@
     
 #include "inputmanager_win.h"
 #include "framework_win.h"
+#include "../../misc/assert.h"
 
 #include "../../../../OpenSource/imgui/imgui.h"
 
 #include <windows.h>
 #include <Xinput.h>
+
+namespace ABI { namespace Windows { namespace Foundation { namespace Numerics { struct Vector3; } } } }
+
+#include <roapi.h>
+#include <windows.gaming.input.h>
+#include <wrl/client.h>
+#include <wrl/event.h>
+#include <wrl/wrappers/corewrappers.h>
+
+#include <atomic>
+#include <utility>
+#include <vector>
+
+#pragma comment(lib, "runtimeobject.lib")
 
 
 namespace cauldron
@@ -106,6 +121,127 @@ namespace cauldron
         return s_CauldronMapping[inputID];
     }
 
+    namespace
+    {
+        float FilterWindowsGamingInputStick(double axisValue)
+        {
+            const float value    = static_cast<float>(axisValue);
+            const float deadZone = 0.18f;
+            if (value < -deadZone)
+                return (value + deadZone) / (1.f - deadZone);
+            if (value > deadZone)
+                return (value - deadZone) / (1.f - deadZone);
+            return 0.f;
+        }
+    }
+
+    class WindowsGamingInputPads
+    {
+    public:
+        WindowsGamingInputPads()
+        {
+            using namespace ABI::Windows::Foundation;
+            using namespace ABI::Windows::Gaming::Input;
+            using namespace Microsoft::WRL;
+            using namespace Microsoft::WRL::Wrappers;
+
+            HRESULT hr = RoGetActivationFactory(HStringReference(RuntimeClass_Windows_Gaming_Input_Gamepad).Get(), IID_PPV_ARGS(&m_pStatics));
+            CauldronAssert(ASSERT_CRITICAL, SUCCEEDED(hr), L"Windows.Gaming.Input.Gamepad activation failed (0x%08X).", static_cast<uint32_t>(hr));
+
+            std::shared_ptr<std::atomic<bool>> listChanged = m_pListChanged;
+            ComPtr<IEventHandler<Gamepad*>> onListChange = Callback<IEventHandler<Gamepad*>>([listChanged](IInspectable*, IGamepad*) -> HRESULT {
+                listChanged->store(true);
+                return S_OK;
+            });
+            hr = m_pStatics->add_GamepadAdded(onListChange.Get(), &m_AddedToken);
+            CauldronAssert(ASSERT_CRITICAL, SUCCEEDED(hr), L"Windows.Gaming.Input.Gamepad GamepadAdded subscription failed (0x%08X).", static_cast<uint32_t>(hr));
+            hr = m_pStatics->add_GamepadRemoved(onListChange.Get(), &m_RemovedToken);
+            CauldronAssert(ASSERT_CRITICAL, SUCCEEDED(hr), L"Windows.Gaming.Input.Gamepad GamepadRemoved subscription failed (0x%08X).", static_cast<uint32_t>(hr));
+        }
+
+        ~WindowsGamingInputPads()
+        {
+            m_pStatics->remove_GamepadAdded(m_AddedToken);
+            m_pStatics->remove_GamepadRemoved(m_RemovedToken);
+        }
+
+        bool Read(WindowsGamingInputReading& reading)
+        {
+            if (m_pListChanged->exchange(false))
+                Enumerate();
+
+            if (m_BoundSlot < 0)
+            {
+                for (size_t slot = 0; slot < m_Pads.size() && m_BoundSlot < 0; ++slot)
+                {
+                    if (m_PendingSlot == static_cast<int32_t>(slot))
+                        m_BoundSlot = static_cast<int32_t>(slot);
+                    else
+                        m_PendingSlot = static_cast<int32_t>(slot);
+                }
+                if (m_BoundSlot < 0)
+                    return false;
+            }
+
+            ABI::Windows::Gaming::Input::GamepadReading padReading = {};
+            m_BoundReading        = {};
+            m_BoundReading.Result = m_Pads[m_BoundSlot]->GetCurrentReading(&padReading);
+            if (FAILED(m_BoundReading.Result))
+                return false;
+            m_BoundReading.Timestamp        = padReading.Timestamp;
+            m_BoundReading.Buttons          = static_cast<uint32_t>(padReading.Buttons);
+            m_BoundReading.LeftTrigger      = padReading.LeftTrigger;
+            m_BoundReading.RightTrigger     = padReading.RightTrigger;
+            m_BoundReading.LeftThumbstickX  = padReading.LeftThumbstickX;
+            m_BoundReading.LeftThumbstickY  = padReading.LeftThumbstickY;
+            m_BoundReading.RightThumbstickX = padReading.RightThumbstickX;
+            m_BoundReading.RightThumbstickY = padReading.RightThumbstickY;
+            reading = m_BoundReading;
+            return true;
+        }
+
+        uint32_t GetListedCount() const { return static_cast<uint32_t>(m_Pads.size()); }
+        int32_t  GetBoundSlot() const { return m_BoundSlot; }
+
+        bool GetBoundReading(WindowsGamingInputReading& reading) const
+        {
+            if (m_BoundSlot < 0)
+                return false;
+            reading = m_BoundReading;
+            return true;
+        }
+
+    private:
+        void Enumerate()
+        {
+            m_Pads.clear();
+            m_PendingSlot  = -1;
+            m_BoundSlot    = -1;
+            m_BoundReading = {};
+
+            Microsoft::WRL::ComPtr<__FIVectorView_1_Windows__CGaming__CInput__CGamepad> pads;
+            if (FAILED(m_pStatics->get_Gamepads(&pads)) || !pads)
+                return;
+            unsigned int count = 0;
+            pads->get_Size(&count);
+            for (unsigned int index = 0; index < count; ++index)
+            {
+                Microsoft::WRL::ComPtr<ABI::Windows::Gaming::Input::IGamepad> pad;
+                if (SUCCEEDED(pads->GetAt(index, &pad)) && pad)
+                    m_Pads.push_back(pad);
+            }
+        }
+
+        Microsoft::WRL::ComPtr<ABI::Windows::Gaming::Input::IGamepadStatics>          m_pStatics;
+        std::vector<Microsoft::WRL::ComPtr<ABI::Windows::Gaming::Input::IGamepad>>    m_Pads;
+        std::shared_ptr<std::atomic<bool>>                                            m_pListChanged = std::make_shared<std::atomic<bool>>(true);
+        EventRegistrationToken                                                        m_AddedToken   = {};
+        EventRegistrationToken                                                        m_RemovedToken = {};
+        int32_t                                                                       m_PendingSlot  = -1;
+        int32_t                                                                       m_BoundSlot    = -1;
+        WindowsGamingInputReading                                                     m_BoundReading = {};
+    };
+
     //////////////////////////////////////////////////////////////////////////
     // Input Manager
 
@@ -117,7 +253,13 @@ namespace cauldron
     InputManagerInternal::InputManagerInternal() :
         InputManager()
     {
-
+        const std::string& gamePadApi = GetConfig()->GamePadApi;
+        if (gamePadApi == "WindowsGamingInput")
+            m_pWindowsGamingInput = std::make_unique<WindowsGamingInputPads>();
+        else if (gamePadApi == "XInputOnDeviceChange")
+            m_XInputOnDeviceChange = true;
+        else
+            CauldronAssert(ASSERT_CRITICAL, gamePadApi == "XInput", L"GamePadApi \"%ls\": the game pad is read through \"XInput\", \"XInputOnDeviceChange\" or \"WindowsGamingInput\".", StringToWString(gamePadApi).c_str());
     }
 
     InputManagerInternal::~InputManagerInternal()
@@ -159,15 +301,18 @@ namespace cauldron
         if (GetConfig()->IgnoreUserInput)
             return;
 
-        // Don't poll input if we are not active
-        // (foveaed lab, "RunInBackground": poll anyway. The keyboard and mouse buttons come from GetKeyState, the window
-        // thread's own key state, which other programs' input does not reach; the game pad's state is global, so it stays unread.)
-        const bool foreground = GetForegroundWindow() == GetFramework()->GetImpl()->GetHWND();
-        if (!foreground && !GetConfig()->RunInBackground)
-            return;
-
         // Use last frame information to calculate deltas and button release states
         uint32_t prevFrameID = (m_CurrentStateID == 0) ? s_InputStateCacheSize - 1 : m_CurrentStateID - 1;
+
+        const bool foreground = GetForegroundWindow() == GetFramework()->GetImpl()->GetHWND();
+        if (foreground || GetConfig()->GamePadInBackground)
+            PollGamePad(prevFrameID);
+
+        // Don't poll input if we are not active
+        // (foveaed lab, "RunInBackground": poll anyway. The keyboard and mouse buttons come from GetKeyState, the window
+        // thread's own key state, which other programs' input does not reach.)
+        if (!foreground && !GetConfig()->RunInBackground)
+            return;
 
         // Because we are using ImGui, we need to poll whether or not to ignore certain I/O for frame
         ImGuiIO& io = ImGui::GetIO();
@@ -240,13 +385,32 @@ namespace cauldron
             m_InputStateRep[m_CurrentStateID].Mouse.AxisDelta[Mouse_XAxis] = mouseXDelta;
             m_InputStateRep[m_CurrentStateID].Mouse.AxisDelta[Mouse_YAxis] = mouseYDelta;
         }
+    }
+
+    void InputManagerInternal::PollGamePad(uint32_t prevFrameID)
+    {
+        if (m_pWindowsGamingInput)
+            PollWindowsGamingInputGamePad(prevFrameID);
+        else
+            PollXInputGamePad(prevFrameID);
+    }
+
+    void InputManagerInternal::PollXInputGamePad(uint32_t prevFrameID)
+    {
+        if (m_XInputOnDeviceChange && m_XInputProbeRequested)
+        {
+            m_XInputProbeRequested = false;
+            m_XInputConnected      = true;
+            ++m_XInputProbes;
+        }
 
         // NOTE: we may need to also check if UI hijacks controller input at some point in the future
         // Poll to see if any controllers are attached (note, always poll input '0')
         XINPUT_STATE    controllerState;
-        if (!foreground)
-            m_InputStateRep[m_CurrentStateID].GamePad = { 0 }; // foveaed lab, "RunInBackground": no game pad while not in front
-        else if (XInputGetState(0, &controllerState) == ERROR_SUCCESS)
+        const bool      read = (!m_XInputOnDeviceChange || m_XInputConnected) && XInputGetState(0, &controllerState) == ERROR_SUCCESS;
+        if (m_XInputOnDeviceChange)
+            m_XInputConnected = read;
+        if (read)
         {
             if (m_ChangeNumber == controllerState.dwPacketNumber)
             {
@@ -297,8 +461,7 @@ namespace cauldron
                     m_InputStateRep[m_CurrentStateID].GamePad.ButtonState |= 1 << static_cast<uint32_t>(Pad_Y);
 
                 // Set all button up state information
-                for (uint32_t buttonID = 0; buttonID < static_cast<uint32_t>(Pad_ButtonCount); ++buttonID)
-                    m_InputStateRep[m_CurrentStateID].GamePad.ButtonUpState |= ((m_InputStateRep[prevFrameID].GamePad.ButtonState & 1 << buttonID) && !(m_InputStateRep[m_CurrentStateID].GamePad.ButtonState & 1 << buttonID)) ? 1 << buttonID : 0;
+                SetGamePadButtonUpStates(prevFrameID);
 
                 // Get the trigger states (take into account trigger threshold when reading values)
                 m_InputStateRep[m_CurrentStateID].GamePad.AxisState[Pad_LTrigger] = GetTriggerValue(controllerState.Gamepad.bLeftTrigger);
@@ -314,6 +477,67 @@ namespace cauldron
                 m_ChangeNumber = controllerState.dwPacketNumber;
             }
         }
+    }
+
+    void InputManagerInternal::PollWindowsGamingInputGamePad(uint32_t prevFrameID)
+    {
+        using namespace ABI::Windows::Gaming::Input;
+
+        WindowsGamingInputReading reading;
+        if (!m_pWindowsGamingInput->Read(reading))
+            return;
+
+        static const std::pair<GamepadButtons, GamePadButtonMappings> s_ButtonMapping[] = {
+            { GamepadButtons_DPadUp, Pad_DPadUp },
+            { GamepadButtons_DPadDown, Pad_DPadDown },
+            { GamepadButtons_DPadLeft, Pad_DPadLeft },
+            { GamepadButtons_DPadRight, Pad_DPadRight },
+            { GamepadButtons_Menu, Pad_Start },
+            { GamepadButtons_View, Pad_Back },
+            { GamepadButtons_LeftThumbstick, Pad_L3 },
+            { GamepadButtons_RightThumbstick, Pad_R3 },
+            { GamepadButtons_LeftShoulder, Pad_LB },
+            { GamepadButtons_RightShoulder, Pad_RB },
+            { GamepadButtons_A, Pad_A },
+            { GamepadButtons_B, Pad_B },
+            { GamepadButtons_X, Pad_X },
+            { GamepadButtons_Y, Pad_Y } };
+
+        GamePadState& gamePad = m_InputStateRep[m_CurrentStateID].GamePad;
+        for (const auto& [windowsButton, padButton] : s_ButtonMapping)
+        {
+            if (reading.Buttons & windowsButton)
+                gamePad.ButtonState |= 1 << static_cast<uint32_t>(padButton);
+        }
+        SetGamePadButtonUpStates(prevFrameID);
+
+        gamePad.AxisState[Pad_LTrigger]    = static_cast<float>(reading.LeftTrigger);
+        gamePad.AxisState[Pad_RTrigger]    = static_cast<float>(reading.RightTrigger);
+        gamePad.AxisState[Pad_LeftThumbX]  = FilterWindowsGamingInputStick(reading.LeftThumbstickX);
+        gamePad.AxisState[Pad_LeftThumbY]  = FilterWindowsGamingInputStick(reading.LeftThumbstickY);
+        gamePad.AxisState[Pad_RightThumbX] = FilterWindowsGamingInputStick(reading.RightThumbstickX);
+        gamePad.AxisState[Pad_RightThumbY] = FilterWindowsGamingInputStick(reading.RightThumbstickY);
+    }
+
+    void InputManagerInternal::SetGamePadButtonUpStates(uint32_t prevFrameID)
+    {
+        for (uint32_t buttonID = 0; buttonID < static_cast<uint32_t>(Pad_ButtonCount); ++buttonID)
+            m_InputStateRep[m_CurrentStateID].GamePad.ButtonUpState |= ((m_InputStateRep[prevFrameID].GamePad.ButtonState & 1 << buttonID) && !(m_InputStateRep[m_CurrentStateID].GamePad.ButtonState & 1 << buttonID)) ? 1 << buttonID : 0;
+    }
+
+    uint32_t InputManagerInternal::GetListedGamePadCount() const
+    {
+        return m_pWindowsGamingInput ? m_pWindowsGamingInput->GetListedCount() : 0;
+    }
+
+    int32_t InputManagerInternal::GetBoundGamePadSlot() const
+    {
+        return m_pWindowsGamingInput ? m_pWindowsGamingInput->GetBoundSlot() : -1;
+    }
+
+    bool InputManagerInternal::GetBoundGamePadReading(WindowsGamingInputReading& reading) const
+    {
+        return m_pWindowsGamingInput && m_pWindowsGamingInput->GetBoundReading(reading);
     }
 
 } // namespace cauldron

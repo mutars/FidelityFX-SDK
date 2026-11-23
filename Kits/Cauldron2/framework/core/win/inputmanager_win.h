@@ -24,8 +24,25 @@
 
 #include "../inputmanager.h"
 
+#include <memory>
+
 namespace cauldron
 {
+    struct WindowsGamingInputReading
+    {
+        uint64_t Timestamp        = 0;
+        uint32_t Buttons          = 0;
+        int32_t  Result           = 0;
+        double   LeftTrigger      = 0.0;
+        double   RightTrigger     = 0.0;
+        double   LeftThumbstickX  = 0.0;
+        double   LeftThumbstickY  = 0.0;
+        double   RightThumbstickX = 0.0;
+        double   RightThumbstickY = 0.0;
+    };
+
+    class WindowsGamingInputPads;
+
     class InputManagerInternal : public InputManager
     {
     public:
@@ -33,6 +50,12 @@ namespace cauldron
         virtual ~InputManagerInternal();
         
         void PushWheelChange(int64_t wheelChange);
+        void RequestXInputProbe() { m_XInputProbeRequested = true; }
+
+        uint32_t GetListedGamePadCount() const;
+        int32_t  GetBoundGamePadSlot() const;
+        bool     GetBoundGamePadReading(WindowsGamingInputReading& reading) const;
+        uint32_t GetXInputProbeCount() const { return m_XInputProbes; }
 
     protected:
 
@@ -45,12 +68,24 @@ namespace cauldron
         float GetStickValue(int32_t axisValue, int32_t inputDeadZone);
         float GetTriggerValue(int32_t axisValue);
 
+        void PollGamePad(uint32_t prevFrameID);
+        void PollXInputGamePad(uint32_t prevFrameID);
+        void PollWindowsGamingInputGamePad(uint32_t prevFrameID);
+        void SetGamePadButtonUpStates(uint32_t prevFrameID);
+
     protected:
         
         uint32_t    m_ChangeNumber = 0; // Used to track changes in input state
         int64_t     m_WheelDelta = 0;
         std::mutex  m_WheelMutex;
         bool        m_CapturingState = false;
+
+        bool        m_XInputOnDeviceChange = false;
+        bool        m_XInputConnected      = false;
+        bool        m_XInputProbeRequested = true;
+        uint32_t    m_XInputProbes         = 0;
+
+        std::unique_ptr<WindowsGamingInputPads> m_pWindowsGamingInput;
     };
 
 } // namespace cauldron

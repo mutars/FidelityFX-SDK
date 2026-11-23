@@ -854,6 +854,8 @@ namespace cauldron
         m_Config.AntiLag2              = configData.value("AntiLag2", m_Config.AntiLag2);
         m_Config.RunInBackground       = configData.value("RunInBackground", m_Config.RunInBackground);
         m_Config.IgnoreUserInput       = configData.value("IgnoreUserInput", m_Config.IgnoreUserInput);
+        m_Config.GamePadInBackground   = configData.value("GamePadInBackground", m_Config.GamePadInBackground);
+        m_Config.GamePadApi            = configData.value("GamePadApi", m_Config.GamePadApi);
         m_Config.ShowUI                = configData.value("ShowUI", m_Config.ShowUI);
         m_Config.VideoMemoryBudgetCheck = configData.value("VideoMemoryBudgetCheck", m_Config.VideoMemoryBudgetCheck);
         m_Config.StablePowerState      = configData.value("StablePowerState", m_Config.StablePowerState);
@@ -1217,6 +1219,7 @@ namespace cauldron
         m_Config.StablePowerState      = false;
         m_Config.RunInBackground       = false;
         m_Config.IgnoreUserInput       = false;
+        m_Config.GamePadInBackground   = false;
         m_Config.ShowUI                = true;
         m_Config.VideoMemoryBudgetCheck = true;
         m_Config.TakeScreenshot        = false;

@@ -30,6 +30,7 @@
 #include "../../render/device.h"
 #include "../../render/swapchain.h"
 
+#include <dbt.h>
 #include <windowsx.h>
 
 using namespace std::experimental;
@@ -205,6 +206,13 @@ namespace cauldron
             // Mouse wheel will be set to -1 -> 1 according to WHEEL_DELTA. i.e. full +WHEEL_DELTA == 1.f mouse wheel axis value
             int64_t wheelValue = GET_WHEEL_DELTA_WPARAM(wParam) / (WHEEL_DELTA);
             static_cast<InputManagerInternal*>(GetInputManager())->PushWheelChange(wheelValue);
+            break;
+        }
+
+        case WM_DEVICECHANGE:
+        {
+            if (wParam == DBT_DEVNODES_CHANGED && GetInputManager())
+                static_cast<InputManagerInternal*>(GetInputManager())->RequestXInputProbe();
             break;
         }
 

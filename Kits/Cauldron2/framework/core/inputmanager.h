@@ -377,6 +377,8 @@ namespace cauldron
          */
         void IgnoreInputForFrame() { m_IgnoreFrameInputs = true; }
 
+        void SetPollingEnabled(bool enabled) { m_PollingEnabled = enabled; }
+
     private:
         // No Copy, No Move
         NO_COPY(InputManager);
@@ -394,6 +396,7 @@ namespace cauldron
         InputState  m_InputStateRep[s_InputStateCacheSize] = {};
         uint32_t    m_CurrentStateID = 0;
         bool        m_IgnoreFrameInputs = false;
+        bool        m_PollingEnabled = true;
     };
 
 } // namespace cauldron

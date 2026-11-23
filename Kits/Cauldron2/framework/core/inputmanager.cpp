@@ -37,6 +37,9 @@ namespace cauldron
 
     void InputManager::Update()
     {
+        if (!m_PollingEnabled)
+            return;
+
         // Update the current frame index
         m_CurrentStateID = (m_CurrentStateID + 1) % s_InputStateCacheSize;
 
