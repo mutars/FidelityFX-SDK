@@ -111,12 +111,14 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\internal\dlssupscaler.cpp" />
     <ClCompile Include="..\internal\fsrapirendermodule.cpp" />
     <ClCompile Include="..\internal\fsrsettingshandler.cpp" />
     <ClCompile Include="..\internal\main.cpp" />
     <ClCompile Include="..\internal\sample.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\internal\dlssupscaler.h" />
     <ClInclude Include="..\internal\fsrapirendermodule.h" />
     <ClInclude Include="..\internal\fsrsettingshandler.h" />
     <ClInclude Include="..\internal\sample.h" />

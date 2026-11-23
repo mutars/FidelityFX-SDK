@@ -118,6 +118,41 @@ void QueryVersionNames(
     versionNames.assign(queriedNames.begin(), queriedNames.end());
 }
 
+// DLSS jitters along the Halton (2, 3) sequence. The phase count is the one NVIDIA's DLSS programming guide gives:
+// 8 phases for each upscaled pixel a render pixel covers, rounded up
+static int32_t DlssJitterPhaseCount(const ResolutionInfo& resInfo)
+{
+    const uint64_t upscaledArea = static_cast<uint64_t>(resInfo.UpscaleWidth) * resInfo.UpscaleHeight;
+    const uint64_t renderArea   = static_cast<uint64_t>(resInfo.RenderWidth) * resInfo.RenderHeight;
+    return static_cast<int32_t>((8 * upscaledArea + renderArea - 1) / renderArea);
+}
+
+static float Halton(uint32_t index, uint32_t base)
+{
+    float fraction = 1.f;
+    float result   = 0.f;
+    for (uint32_t i = index; i > 0; i /= base)
+    {
+        fraction /= static_cast<float>(base);
+        result += fraction * static_cast<float>(i % base);
+    }
+    return result;
+}
+
+static void DlssJitterOffset(uint32_t index, int32_t phaseCount, float& x, float& y)
+{
+    const uint32_t sample = index % static_cast<uint32_t>(phaseCount) + 1;
+    x = Halton(sample, 2) - 0.5f;
+    y = Halton(sample, 3) - 0.5f;
+}
+
+#if defined(_DX12)
+static void* DX12ResourceOf(const Texture* pTexture)
+{
+    return const_cast<ID3D12Resource*>(pTexture->GetResource()->GetImpl()->DX12Resource());
+}
+#endif // defined(_DX12)
+
 void FSRRenderModule::Init(const json& initData)
 {
     // foveaed lab switch, from the sample config: "RenderModuleOverrides": { "FSRApiRenderModule": { "FrameInterpolation": false } }.
@@ -309,13 +344,13 @@ void FSRRenderModule::Init(const json& initData)
     }
 
     // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, no camera jitter, the scene
-    // rendered at the display size), 1 FSR (ffxapi). The method the sample starts with, as the UI's "Method" combo sets it.
-    // Absent: FSR, as shipped.
+    // rendered at the display size), 1 FSR (ffxapi), 2 DLSS (NGX, through ngx_shim.dll). The method the sample starts with, as the
+    // UI's "Method" combo sets it. Absent: FSR, as shipped.
     if (initData.is_object() && initData.contains("UpscaleMethod"))
     {
         const int32_t method = initData["UpscaleMethod"].get<int32_t>();
-        CauldronAssert(ASSERT_CRITICAL, method == Upscaler_Native || method == Upscaler_FSRAPI,
-            L"FSRApiRenderModule UpscaleMethod must be 0 (Native) or 1 (FSR), got %d", method);
+        CauldronAssert(ASSERT_CRITICAL, method == Upscaler_Native || method == Upscaler_FSRAPI || method == Upscaler_DLSS,
+            L"FSRApiRenderModule UpscaleMethod must be 0 (Native), 1 (FSR) or 2 (DLSS), got %d", method);
         m_UiUpscaleMethod = method;
     }
 
@@ -341,6 +376,11 @@ FSRRenderModule::~FSRRenderModule()
     }
 
     CameraComponent::SetJitterCallbackFunc(nullptr);
+
+#if defined(_DX12)
+    // Shut NGX down while the device is still alive
+    m_Dlss.Shutdown(GetDevice()->GetImpl()->DX12Device());
+#endif // defined(_DX12)
 }
 
 void FSRRenderModule::EnableModule(bool enabled)
@@ -385,7 +425,7 @@ void FSRRenderModule::EnableModule(bool enabled)
         // Create the FSR context
         UpdateFSRContext(true);
 
-        if (m_UpscaleMethod == Upscaler_FSRAPI)
+        if (UpscalerActive())
         {
             // Set the jitter callback to use
             CameraJitterCallback jitterCallback = [this](Vec2& values) {
@@ -416,28 +456,36 @@ void FSRRenderModule::EnableModule(bool enabled)
                 const uint32_t walkIndex   = m_JitterPerPair ? m_JitterIndex / 2 : m_JitterIndex;
                 const uint32_t jitterIndex = forcedPhase >= 0 ? static_cast<uint32_t>(forcedPhase) : walkIndex;
 
-                ffx::ReturnCode                     retCode;
-                int32_t                             jitterPhaseCount;
-                ffx::QueryDescUpscaleGetJitterPhaseCount getJitterPhaseDesc{};
-                getJitterPhaseDesc.displayWidth   = resInfo.DisplayWidth;
-                getJitterPhaseDesc.renderWidth    = resInfo.RenderWidth;
-                getJitterPhaseDesc.pOutPhaseCount = &jitterPhaseCount;
+                int32_t jitterPhaseCount;
+                if (m_UpscaleMethod == Upscaler_DLSS)
+                {
+                    jitterPhaseCount = DlssJitterPhaseCount(resInfo);
+                    DlssJitterOffset(jitterIndex, jitterPhaseCount, m_JitterX, m_JitterY);
+                }
+                else
+                {
+                    ffx::ReturnCode                     retCode;
+                    ffx::QueryDescUpscaleGetJitterPhaseCount getJitterPhaseDesc{};
+                    getJitterPhaseDesc.displayWidth   = resInfo.DisplayWidth;
+                    getJitterPhaseDesc.renderWidth    = resInfo.RenderWidth;
+                    getJitterPhaseDesc.pOutPhaseCount = &jitterPhaseCount;
 
-                // Query jitter phase count from context
-                retCode = ffx::Query(m_UpscalingContext, getJitterPhaseDesc);
-                CauldronAssert(ASSERT_CRITICAL, retCode == ffx::ReturnCode::Ok,
-                    L"ffxQuery(UpscalingContext,GETJITTERPHASECOUNT) returned %d", (uint32_t)retCode);
+                    // Query jitter phase count from context
+                    retCode = ffx::Query(m_UpscalingContext, getJitterPhaseDesc);
+                    CauldronAssert(ASSERT_CRITICAL, retCode == ffx::ReturnCode::Ok,
+                        L"ffxQuery(UpscalingContext,GETJITTERPHASECOUNT) returned %d", (uint32_t)retCode);
 
-                ffx::QueryDescUpscaleGetJitterOffset getJitterOffsetDesc{};
-                getJitterOffsetDesc.index                              = jitterIndex;
-                getJitterOffsetDesc.phaseCount                         = jitterPhaseCount;
-                getJitterOffsetDesc.pOutX                              = &m_JitterX;
-                getJitterOffsetDesc.pOutY                              = &m_JitterY;
+                    ffx::QueryDescUpscaleGetJitterOffset getJitterOffsetDesc{};
+                    getJitterOffsetDesc.index                              = jitterIndex;
+                    getJitterOffsetDesc.phaseCount                         = jitterPhaseCount;
+                    getJitterOffsetDesc.pOutX                              = &m_JitterX;
+                    getJitterOffsetDesc.pOutY                              = &m_JitterY;
 
-                // Query jitter offset from context
-                retCode = ffx::Query(m_UpscalingContext, getJitterOffsetDesc);
-                CauldronAssert(ASSERT_CRITICAL, retCode == ffx::ReturnCode::Ok,
-                    L"ffxQuery(UpscalingContext,FSR_GETJITTEROFFSET) returned %d", (uint32_t)retCode);
+                    // Query jitter offset from context
+                    retCode = ffx::Query(m_UpscalingContext, getJitterOffsetDesc);
+                    CauldronAssert(ASSERT_CRITICAL, retCode == ffx::ReturnCode::Ok,
+                        L"ffxQuery(UpscalingContext,FSR_GETJITTEROFFSET) returned %d", (uint32_t)retCode);
+                }
 
                 m_JitterPhase = jitterPhaseCount > 0 ? static_cast<int32_t>(jitterIndex % static_cast<uint32_t>(jitterPhaseCount)) : -1;
 
@@ -538,7 +586,7 @@ void FSRRenderModule::InitUI(UISection* pUISection)
         }
         return views;
     };
-    std::vector<const char*> comboOptions = {"Native", "FSR (ffxapi)"};
+    std::vector<const char*> comboOptions = {"Native", "FSR (ffxapi)", "DLSS (NGX)"};
     pUISection->RegisterUIElement<UICombo>("Method", (int32_t&)m_UiUpscaleMethod, std::move(comboOptions), [this](int32_t cur, int32_t) { SwitchUpscaler(cur); });
 
     m_UIElements.emplace_back(
@@ -987,7 +1035,11 @@ void FSRRenderModule::SwitchUpscaler(int32_t newUpscaler)
     if (ModuleEnabled())
         EnableModule(false);
 
-    // 0 = native, 1 = FFXAPI
+    // NGX decides the render resolution of DLSS, so it is up before the filter sets the resolution
+    if (newUpscaler == Upscaler_DLSS)
+        InitDlss();
+
+    // 0 = native, 1 = FFXAPI, 2 = DLSS
     SetFilter(newUpscaler);
     switch (newUpscaler)
     {
@@ -1002,6 +1054,12 @@ void FSRRenderModule::SwitchUpscaler(int32_t newUpscaler)
         m_pTAARenderModule->EnableModule(false);
         m_pToneMappingRenderModule->EnableModule(true);
         m_EnableMaskOptions = true;
+        break;
+    case 2:
+        // DLSS anti-aliases the frame itself, and the reactive and composition masks are FSR's
+        m_pTAARenderModule->EnableModule(false);
+        m_pToneMappingRenderModule->EnableModule(true);
+        m_EnableMaskOptions = false;
         break;
     default:
         CauldronCritical(L"Unsupported upscaler requested.");
@@ -1586,6 +1644,9 @@ void FSRRenderModule::UpdateFSRContext(bool enabled)
             ffx::DestroyContext(m_UpscalingContext);
             m_UpscalingContext = nullptr;
         }
+
+        // The DLSS feature is created again at the next evaluate
+        m_Dlss.ReleaseFeature();
     }
     
 }
@@ -1675,7 +1736,119 @@ ResolutionInfo FSRRenderModule::UpdateResolution(uint32_t displayWidth, uint32_t
     info.DisplayHeight      = displayHeight;
     info.PostLetterboxWidth  = static_cast<uint32_t>((float)displayWidth * m_LetterboxRatioX * m_GenerationRectRatioX);
     info.PostLetterboxHeight = static_cast<uint32_t>((float)displayHeight * m_LetterboxRatioY * m_GenerationRectRatioY);
+
+    // DLSS renders at the size NGX gives for its quality mode. Without DLSS the scene renders at the upscaled size
+    if (m_UpscaleMethod == Upscaler_DLSS)
+    {
+        info.RenderWidth  = info.UpscaleWidth;
+        info.RenderHeight = info.UpscaleHeight;
+        if (DlssActive())
+        {
+            if (!m_Dlss.OptimalRenderSize(info.UpscaleWidth, info.UpscaleHeight, DlssQuality(), info.RenderWidth, info.RenderHeight))
+            {
+                m_DlssBroken = true;
+                CauldronCritical(L"DLSS: NGX gives no render size for %ux%u at quality mode %d.", info.UpscaleWidth, info.UpscaleHeight, static_cast<int32_t>(DlssQuality()));
+            }
+            CAUDRON_LOG_INFO(L"DLSS: quality mode %d renders %ux%u for %ux%u", static_cast<int32_t>(DlssQuality()), info.RenderWidth, info.RenderHeight, info.UpscaleWidth, info.UpscaleHeight);
+        }
+    }
     return info;
+}
+
+void FSRRenderModule::InitDlss()
+{
+#if defined(_DX12)
+    if (!m_Dlss.Init(GetDevice()->GetImpl()->DX12Device()))
+        CauldronWarning(L"DLSS is not available: the scene renders at the upscaled size without an upscaler.");
+#else
+    CauldronWarning(L"DLSS runs on DX12 only: the scene renders at the upscaled size without an upscaler.");
+#endif // defined(_DX12)
+}
+
+DlssUpscaler::QualityMode FSRRenderModule::DlssQuality() const
+{
+    switch (m_ScalePreset)
+    {
+    case FSRScalePreset::NativeAA:
+        return DlssUpscaler::QualityMode::DLAA;
+    case FSRScalePreset::Quality:
+        return DlssUpscaler::QualityMode::Quality;
+    case FSRScalePreset::Balanced:
+        return DlssUpscaler::QualityMode::Balanced;
+    case FSRScalePreset::Performance:
+        return DlssUpscaler::QualityMode::Performance;
+    case FSRScalePreset::UltraPerformance:
+        return DlssUpscaler::QualityMode::UltraPerformance;
+    default:
+        CauldronCritical(L"DLSS has a quality mode for each fixed scale preset, none for a custom scale (preset %d).", static_cast<int32_t>(m_ScalePreset));
+    }
+}
+
+void FSRRenderModule::DispatchDlss(CommandList* pCmdList, const ResolutionInfo& resInfo)
+{
+#if defined(_DX12)
+    static bool s_InvertedDepth = GetConfig()->InvertedDepth;
+
+    // All cauldron resources come into a render module in a generic read state (ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource).
+    // NGX reads its inputs as non-pixel shader resources and writes its output as an unordered access view
+    const ResourceState  readState = ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource;
+    std::vector<Barrier> barriers  = {Barrier::Transition(m_pTempTexture->GetResource(), readState, ResourceState::NonPixelShaderResource),
+                                      Barrier::Transition(m_pDepthTarget->GetResource(), readState, ResourceState::NonPixelShaderResource),
+                                      Barrier::Transition(m_pMotionVectors->GetResource(), readState, ResourceState::NonPixelShaderResource),
+                                      Barrier::Transition(m_pColorTarget->GetResource(), readState, ResourceState::UnorderedAccess)};
+    ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
+
+    void* pDX12CmdList = pCmdList->GetImpl()->DX12CmdList();
+    if (!m_Dlss.HasFeature())
+    {
+        DlssUpscaler::FeatureDesc featureDesc;
+        featureDesc.RenderWidth             = resInfo.RenderWidth;
+        featureDesc.RenderHeight            = resInfo.RenderHeight;
+        featureDesc.TargetWidth             = resInfo.UpscaleWidth;
+        featureDesc.TargetHeight            = resInfo.UpscaleHeight;
+        featureDesc.Quality                 = DlssQuality();
+        featureDesc.HighDynamicRange        = true;
+        featureDesc.DepthInverted           = s_InvertedDepth;
+        featureDesc.RenderSizeMotionVectors = true;
+        if (!m_Dlss.CreateFeature(pDX12CmdList, featureDesc))
+        {
+            m_DlssBroken = true;
+            CauldronCritical(L"DLSS: NGX could not create the feature (render %ux%u, target %ux%u, quality mode %d).",
+                featureDesc.RenderWidth, featureDesc.RenderHeight, featureDesc.TargetWidth, featureDesc.TargetHeight, static_cast<int32_t>(featureDesc.Quality));
+        }
+        CAUDRON_LOG_INFO(L"DLSS: feature created (render %ux%u, target %ux%u, quality mode %d)",
+            featureDesc.RenderWidth, featureDesc.RenderHeight, featureDesc.TargetWidth, featureDesc.TargetHeight, static_cast<int32_t>(featureDesc.Quality));
+        RequestHistoryReset(1);
+    }
+
+    DlssUpscaler::EvaluateDesc evaluateDesc;
+    evaluateDesc.pColor         = DX12ResourceOf(m_pTempTexture);
+    evaluateDesc.pDepth         = DX12ResourceOf(m_pDepthTarget);
+    evaluateDesc.pMotionVectors = DX12ResourceOf(m_pMotionVectors);
+    evaluateDesc.pOutput        = DX12ResourceOf(m_pColorTarget);
+
+    // Jitter is calculated earlier in the frame using a callback from the camera update
+    evaluateDesc.JitterOffsetX      = -m_JitterX;
+    evaluateDesc.JitterOffsetY      = -m_JitterY;
+    evaluateDesc.MotionVectorScaleX = resInfo.fRenderWidth();
+    evaluateDesc.MotionVectorScaleY = resInfo.fRenderHeight();
+    evaluateDesc.RenderWidth        = resInfo.RenderWidth;
+    evaluateDesc.RenderHeight       = resInfo.RenderHeight;
+    evaluateDesc.Reset              = m_HistoryResetEvaluates > 0 || m_ResetUpscale || GetScene()->GetCurrentCamera()->WasCameraReset();
+    if (!m_Dlss.Evaluate(pDX12CmdList, evaluateDesc))
+    {
+        m_DlssBroken = true;
+        CauldronCritical(L"DLSS: NGX could not evaluate the feature.");
+    }
+    if (m_HistoryResetEvaluates > 0)
+        --m_HistoryResetEvaluates;
+
+    for (Barrier& barrier : barriers)
+        std::swap(barrier.SourceState, barrier.DestState);
+    ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
+#else
+    CauldronCritical(L"DLSS runs on DX12 only.");
+#endif // defined(_DX12)
 }
 
 void FSRRenderModule::OnPreFrame()
@@ -1708,7 +1881,7 @@ void FSRRenderModule::OnResize(const ResolutionInfo&)
     if (!ModuleEnabled())
         return;
 
-    // Need to recreate the FSR context on resource resize
+    // Need to recreate the FSR context and the DLSS feature on resource resize
     UpdateFSRContext(false);   // Destroy
     UpdateFSRContext(true);    // Re-create
 
@@ -1819,7 +1992,7 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
         dispatchUpscale.jitterOffset.y = -m_JitterY;
         dispatchUpscale.motionVectorScale.x = resInfo.fRenderWidth();
         dispatchUpscale.motionVectorScale.y = resInfo.fRenderHeight();
-        dispatchUpscale.reset = m_ResetUpscale || GetScene()->GetCurrentCamera()->WasCameraReset();
+        dispatchUpscale.reset = m_HistoryResetEvaluates > 0 || m_ResetUpscale || GetScene()->GetCurrentCamera()->WasCameraReset();
         dispatchUpscale.enableSharpening = m_RCASSharpen;
         dispatchUpscale.sharpness = m_Sharpness;
 
@@ -1844,6 +2017,14 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
 
         ffx::ReturnCode retCode = ffx::Dispatch(m_UpscalingContext, dispatchUpscale);
         CauldronAssert(ASSERT_CRITICAL, !!retCode, L"Dispatching FSR upscaling failed: %d", (uint32_t)retCode);
+        if (m_HistoryResetEvaluates > 0)
+            --m_HistoryResetEvaluates;
+    }
+
+    if (DlssActive())
+    {
+        GPUScopedProfileCapture sampleMarkerUpscaler(pCmdList, L"DLSS Upscaler");
+        DispatchDlss(pCmdList, resInfo);
     }
 
 #pragma FFX_PRAGMA_WARNING_PUSH

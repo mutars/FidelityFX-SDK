@@ -33,6 +33,9 @@
 #include <FidelityFX/upscalers/include/ffx_upscale.hpp>
 #include <FidelityFX/framegeneration/include/ffx_framegeneration.hpp>
 
+#include "dlssupscaler.h"
+
+#include <algorithm>
 #include <functional>
 
 namespace cauldron
@@ -50,6 +53,7 @@ class FSRRenderModule : public cauldron::RenderModule
     {
         Upscaler_Native,
         Upscaler_FSRAPI,
+        Upscaler_DLSS,
 
     } UpscalerType;
 
@@ -109,9 +113,20 @@ public:
     void ClearReInit() { m_NeedReInit = false; }
 
     /**
-     * @brief   Returns whether the FSR API upscaler is selected and holds an upscaling context.
+     * @brief   Returns whether the selected upscaler upscales: the FSR API upscaler holding an upscaling context, or DLSS on an adapter that runs it.
      */
-    bool UpscalerActive() const { return m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr; }
+    bool UpscalerActive() const { return (m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr) || DlssActive(); }
+
+    /**
+     * @brief   Returns whether DLSS is selected and not available: ngx_shim.dll or one of its exports is missing, or NGX runs no DLSS super resolution
+     *          on the adapter. The frame then renders at the upscaled size without an upscaler.
+     */
+    bool UpscalerUnsupported() const { return m_UpscaleMethod == Upscaler_DLSS && !m_Dlss.Supported(); }
+
+    /**
+     * @brief   The next evaluates of the upscaler, this many of them, discard its history. The first evaluate after a DLSS feature is created always does.
+     */
+    void RequestHistoryReset(uint32_t evaluates) { m_HistoryResetEvaluates = (std::max)(m_HistoryResetEvaluates, evaluates); }
 
     /**
      * @brief   Makes the jitter walk take one phase per two camera updates instead of one per update.
@@ -292,6 +307,11 @@ private:
     cauldron::ResolutionInfo UpdateResolution(uint32_t displayWidth, uint32_t displayHeight);
     void                     UpdateFSRContext(bool enabled);
 
+    void                      InitDlss();
+    bool                      DlssActive() const { return m_UpscaleMethod == Upscaler_DLSS && m_Dlss.Supported() && !m_DlssBroken; }
+    DlssUpscaler::QualityMode DlssQuality() const;
+    void                      DispatchDlss(cauldron::CommandList* pCmdList, const cauldron::ResolutionInfo& resInfo);
+
     cauldron::UIRenderModule*   m_pUIRenderModule = nullptr;
     cauldron::ResourceView*     m_pRTResourceView = nullptr;
 
@@ -375,6 +395,11 @@ private:
     ffx::Context m_FrameGenContext  = nullptr;
     ffx::Context m_SwapChainContext = nullptr;
     ffx::ConfigureDescFrameGeneration m_FrameGenerationConfig{};
+
+    // DLSS through NGX, and the evaluates still to discard the upscaler's history
+    DlssUpscaler m_Dlss                  = {};
+    bool         m_DlssBroken            = false;
+    uint32_t     m_HistoryResetEvaluates = 0;
 
     // Backup UI elements
     std::vector<cauldron::UIElement*> m_UIElements{}; // weak ptr
