@@ -87,10 +87,12 @@ private:
 
     const cauldron::Texture* m_pRenderTargetIn   = nullptr;
     const cauldron::Texture* m_pRenderTargetOut  = nullptr;
+    bool                     m_TransitionRenderTargetIn = false;
     const cauldron::Texture* m_pDistortionField[2] = {};
     const cauldron::RasterView* m_pDistortionFieldRasterView[2] = {};
 
     uint32_t m_curDoubleBufferedTextureIndex = 0;
 
+    bool m_AutoExposure = true;
     bool shouldClearRenderTargets = true;
 };

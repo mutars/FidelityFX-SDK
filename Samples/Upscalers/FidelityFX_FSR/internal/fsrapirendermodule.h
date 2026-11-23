@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 
 namespace cauldron
 {
@@ -325,6 +326,7 @@ private:
     float           m_GenerationRectRatioX = 1.0f;
     float           m_GenerationRectRatioY = 1.0f;
     float           m_MipBias         = cMipBias[static_cast<uint32_t>(FSRScalePreset::Quality)];
+    std::optional<float> m_FixedMipBias = {};
     FSRMaskMode     m_MaskMode        = FSRMaskMode::Manual;
     float           m_Sharpness       = 0.8f;
     uint32_t        m_JitterIndex     = 0;
@@ -425,6 +427,7 @@ private:
 
     // FSR resources
     const cauldron::Texture*  m_pColorTarget           = nullptr;
+    const cauldron::Texture*  m_pUpscaleOutput         = nullptr;
     const cauldron::Texture*  m_pTonemappedColorTarget = nullptr;
     const cauldron::Texture*  m_pTempTexture           = nullptr;
     const cauldron::Texture*  m_pDepthTarget           = nullptr;

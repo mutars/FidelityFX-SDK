@@ -57,12 +57,16 @@ ToneMappingRenderModule::ToneMappingRenderModule(const wchar_t* pName) :
     GetFramework()->SetTonemapper(this);
 }
 
-void ToneMappingRenderModule::Init(const json&)
+void ToneMappingRenderModule::Init(const json& initData)
 {
+    if (initData.is_object())
+        m_AutoExposure = initData.value("AutoExposure", m_AutoExposure);
+
     // Get the proper pre-tone map color target
-    m_pRenderTargetIn = GetFramework()->GetRenderTexture(L"HDR11Color");
+    m_pRenderTargetIn = GetFramework()->GetRenderTexture(L"UpscaleOutputRT");
     CauldronAssert(ASSERT_CRITICAL, m_pRenderTargetIn != nullptr, L"Couldn't find the render target for the tone mapper input");
-    
+    m_TransitionRenderTargetIn = m_pRenderTargetIn != GetFramework()->GetRenderTexture(L"HDR11Color");
+
     // Get the proper post tone map color target
     m_pRenderTargetOut = GetFramework()->GetRenderTexture(L"SwapChainProxy");
     CauldronAssert(ASSERT_CRITICAL, m_pRenderTargetOut != nullptr, L"Couldn't find the render target for the tone mapper output");
@@ -216,7 +220,8 @@ void ToneMappingRenderModule::Init(const json&)
                 GetScene()->SetSceneExposure(cur);
             }
         );
-        uiSection->RegisterUIElement<UICheckBox>("AutoExposure", (bool&)m_TonemapperConstantData.UseAutoExposure);
+        if (m_AutoExposure)
+            uiSection->RegisterUIElement<UICheckBox>("AutoExposure", (bool&)m_TonemapperConstantData.UseAutoExposure);
 
         uiSection->RegisterUIElement<UICheckBox>("Lens Distortion Enable", (bool&)m_TonemapperConstantData.LensDistortionEnabled);
         uiSection->RegisterUIElement<UISlider<float>>("Lens Distortion Strength", m_TonemapperConstantData.LensDistortionStrength, -1.f, 1.f, (bool&)m_TonemapperConstantData.LensDistortionEnabled);
@@ -251,6 +256,15 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
         m_TonemapperConstantData.ToneMapper = 5;// No Tonemapper
     }
 
+    if (m_TransitionRenderTargetIn)
+    {
+        Barrier barrier = Barrier::Transition(m_pRenderTargetIn->GetResource(),
+            ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource,
+            ResourceState::NonPixelShaderResource);
+        ResourceBarrier(pCmdList, 1, &barrier);
+    }
+
+    if (m_AutoExposure)
     {
         GPUScopedProfileCapture automaticExposureMarker(pCmdList, L"AutomaticExposure");
         std::array<Barrier, 4u> automaticExposureTransitionBarriers;
@@ -301,7 +315,7 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
         tonemmaperTransitionBarriers[4] = Barrier::Transition(m_pAutomaticExposureValue->GetResource(),
             ResourceState::UnorderedAccess,
             ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
-        ResourceBarrier(pCmdList, static_cast<uint32_t>(tonemmaperTransitionBarriers.size()), tonemmaperTransitionBarriers.data());
+        ResourceBarrier(pCmdList, m_AutoExposure ? static_cast<uint32_t>(tonemmaperTransitionBarriers.size()) : 1u, tonemmaperTransitionBarriers.data());
 
         // The scene's exposure may change from frame to frame
         m_TonemapperConstantData.Exposure = GetScene()->GetSceneExposure();
@@ -343,6 +357,14 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
         // Render modules expect resources coming in/going out to be in a shader read state
         Barrier barrier = Barrier::Transition(m_pRenderTargetOut->GetResource(),
             ResourceState::UnorderedAccess,
+            ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
+        ResourceBarrier(pCmdList, 1, &barrier);
+    }
+
+    if (m_TransitionRenderTargetIn)
+    {
+        Barrier barrier = Barrier::Transition(m_pRenderTargetIn->GetResource(),
+            ResourceState::NonPixelShaderResource,
             ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
         ResourceBarrier(pCmdList, 1, &barrier);
     }

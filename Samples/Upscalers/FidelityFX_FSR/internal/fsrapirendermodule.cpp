@@ -170,6 +170,7 @@ void FSRRenderModule::Init(const json& initData)
 
     // Fetch needed resources
     m_pColorTarget           = GetFramework()->GetColorTargetForCallback(GetName());
+    m_pUpscaleOutput         = GetFramework()->GetRenderTexture(L"UpscaleOutputRT");
     m_pTonemappedColorTarget = GetFramework()->GetRenderTexture(L"SwapChainProxy");
     m_pDepthTarget           = GetFramework()->GetRenderTexture(L"DepthTarget");
     m_pMotionVectors         = GetFramework()->GetRenderTexture(L"GBufferMotionVectorRT");
@@ -177,7 +178,7 @@ void FSRRenderModule::Init(const json& initData)
     m_pDistortionField[1]    = GetFramework()->GetRenderTexture(L"DistortionField1");
     m_pReactiveMask          = GetFramework()->GetRenderTexture(L"ReactiveMask");
     m_pCompositionMask       = GetFramework()->GetRenderTexture(L"TransCompMask");
-    CauldronAssert(ASSERT_CRITICAL, m_pMotionVectors && m_pDistortionField[0] && m_pDistortionField[1] && m_pReactiveMask && m_pCompositionMask, L"Could not get one of the needed resources for FSR Rendermodule.");
+    CauldronAssert(ASSERT_CRITICAL, m_pUpscaleOutput && m_pMotionVectors && m_pDistortionField[0] && m_pDistortionField[1] && m_pReactiveMask && m_pCompositionMask, L"Could not get one of the needed resources for FSR Rendermodule.");
     m_pInterpolationOutput = GetFramework()->GetRenderTexture(L"InterpolationOutput");
 
     // Get a CPU resource view that we'll use to map the render target to
@@ -216,11 +217,17 @@ void FSRRenderModule::Init(const json& initData)
         texDesc.Width       = m_pColorTarget->GetDesc().Width;
         texDesc.Height      = m_pColorTarget->GetDesc().Height;
 
-        m_pTempTexture = GetDynamicResourcePool()->CreateRenderTexture(
-            &texDesc, [](TextureDesc& desc, uint32_t displayWidth, uint32_t displayHeight, uint32_t, uint32_t) {
-                desc.Width  = displayWidth;
-                desc.Height = displayHeight;
-            });
+        DynamicResourcePool::TextureResizeFunction resizeToDisplay = [](TextureDesc& desc, uint32_t displayWidth, uint32_t displayHeight, uint32_t, uint32_t) {
+            desc.Width  = displayWidth;
+            desc.Height = displayHeight;
+        };
+        DynamicResourcePool::TextureResizeFunction resizeToRender = [](TextureDesc& desc, uint32_t, uint32_t, uint32_t renderingWidth, uint32_t renderingHeight) {
+            desc.Width  = renderingWidth;
+            desc.Height = renderingHeight;
+        };
+        const bool colorAtRenderResolution = GetConfig()->GetRenderResourceInformation(m_pColorTarget->GetDesc().Name.c_str()).RenderResolution;
+
+        m_pTempTexture = GetDynamicResourcePool()->CreateRenderTexture(&texDesc, colorAtRenderResolution ? resizeToRender : resizeToDisplay);
         CauldronAssert(ASSERT_CRITICAL, m_pTempTexture, L"Couldn't create intermediate texture.");
     }
    
@@ -342,6 +349,9 @@ void FSRRenderModule::Init(const json& initData)
             L"FSRApiRenderModule ScalePreset must be 0..4, got %d", preset);
         m_ScalePreset = m_CurScale = static_cast<FSRScalePreset>(preset);
     }
+
+    if (initData.is_object() && initData.contains("MipLodBias"))
+        m_FixedMipBias = initData["MipLodBias"].get<float>();
 
     // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, no camera jitter, the scene
     // rendered at the display size), 1 FSR (ffxapi), 2 DLSS (NGX, through ngx_shim.dll). The method the sample starts with, as the
@@ -1160,7 +1170,9 @@ void FSRRenderModule::UpdatePreset(const int32_t* pOldPreset)
 
     // Update mip bias
     float oldValue = m_MipBias;
-    if (m_ScalePreset != FSRScalePreset::Custom && m_ScalePreset != FSRScalePreset::CustomDRS)
+    if (m_FixedMipBias)
+        m_MipBias = *m_FixedMipBias;
+    else if (m_ScalePreset != FSRScalePreset::Custom && m_ScalePreset != FSRScalePreset::CustomDRS)
         m_MipBias = cMipBias[static_cast<uint32_t>(m_ScalePreset)];
     else
         m_MipBias = m_MipBias = CalculateMipBias(m_UpscaleRatio);
@@ -1795,7 +1807,7 @@ void FSRRenderModule::DispatchDlss(CommandList* pCmdList, const ResolutionInfo& 
     std::vector<Barrier> barriers  = {Barrier::Transition(m_pTempTexture->GetResource(), readState, ResourceState::NonPixelShaderResource),
                                       Barrier::Transition(m_pDepthTarget->GetResource(), readState, ResourceState::NonPixelShaderResource),
                                       Barrier::Transition(m_pMotionVectors->GetResource(), readState, ResourceState::NonPixelShaderResource),
-                                      Barrier::Transition(m_pColorTarget->GetResource(), readState, ResourceState::UnorderedAccess)};
+                                      Barrier::Transition(m_pUpscaleOutput->GetResource(), readState, ResourceState::UnorderedAccess)};
     ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
 
     void* pDX12CmdList = pCmdList->GetImpl()->DX12CmdList();
@@ -1825,7 +1837,7 @@ void FSRRenderModule::DispatchDlss(CommandList* pCmdList, const ResolutionInfo& 
     evaluateDesc.pColor         = DX12ResourceOf(m_pTempTexture);
     evaluateDesc.pDepth         = DX12ResourceOf(m_pDepthTarget);
     evaluateDesc.pMotionVectors = DX12ResourceOf(m_pMotionVectors);
-    evaluateDesc.pOutput        = DX12ResourceOf(m_pColorTarget);
+    evaluateDesc.pOutput        = DX12ResourceOf(m_pUpscaleOutput);
 
     // Jitter is calculated earlier in the frame using a callback from the camera update
     evaluateDesc.JitterOffsetX      = -m_JitterX;
@@ -1966,7 +1978,7 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
         dispatchUpscale.depth = SDKWrapper::ffxGetResourceApi(m_pDepthTarget->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
         dispatchUpscale.motionVectors = SDKWrapper::ffxGetResourceApi(m_pMotionVectors->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
         dispatchUpscale.exposure = SDKWrapper::ffxGetResourceApi(nullptr, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        dispatchUpscale.output = SDKWrapper::ffxGetResourceApi(m_pColorTarget->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        dispatchUpscale.output = SDKWrapper::ffxGetResourceApi(m_pUpscaleOutput->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
 
         if (m_MaskMode != FSRMaskMode::Disabled)
         {
@@ -2025,6 +2037,23 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
     {
         GPUScopedProfileCapture sampleMarkerUpscaler(pCmdList, L"DLSS Upscaler");
         DispatchDlss(pCmdList, resInfo);
+    }
+
+    if (m_pUpscaleOutput != m_pColorTarget && !UpscalerActive())
+    {
+        GPUScopedProfileCapture sampleCopyMarker(pCmdList, L"CopyToUpscaleOutput");
+
+        std::vector<Barrier> barriers = {
+            Barrier::Transition(m_pColorTarget->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::CopySource),
+            Barrier::Transition(m_pUpscaleOutput->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::CopyDest)};
+        ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
+
+        TextureCopyDesc desc(m_pColorTarget->GetResource(), m_pUpscaleOutput->GetResource());
+        CopyTextureRegion(pCmdList, &desc);
+
+        for (Barrier& barrier : barriers)
+            std::swap(barrier.SourceState, barrier.DestState);
+        ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
     }
 
 #pragma FFX_PRAGMA_WARNING_PUSH

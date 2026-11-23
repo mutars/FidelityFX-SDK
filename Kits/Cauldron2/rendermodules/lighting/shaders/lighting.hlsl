@@ -86,11 +86,20 @@ Texture2D ShadowMapTextures[MAX_SHADOW_MAP_TEXTURES_COUNT] : register(t7);
 // Helpers
 //--------------------------------------------------------------------------------------
 
+float2 RenderedFraction()
+{
+#if (DEF_RENDER_RESOLUTION_DEPTH == 1)
+    return float2(1.f, 1.f);
+#else
+    return SceneInfo.UpscalerInfo.FullScreenScaleRatio.zw;
+#endif
+}
+
 // Rescales the UV of a fullscreen quad
 // Use this in the pixel shader to correctly sample the fullscreen texture
 float2 RescaleUVForUpscaler(float2 uv)
 {
-    return uv / SceneInfo.UpscalerInfo.FullScreenScaleRatio.zw;
+    return uv / RenderedFraction();
 }
 
 //--------------------------------------------------------------------------------------
@@ -103,7 +112,7 @@ void MainCS(uint3 dtID : SV_DispatchThreadID)
     float2 uv = GetUV(dtID.xy, 1.f / SceneInfo.UpscalerInfo.FullScreenScaleRatio.xy);
 
     // Account for upscaler
-    uv *= SceneInfo.UpscalerInfo.FullScreenScaleRatio.zw;
+    uv *= RenderedFraction();
 
     // Gather PBR info
     PBRPixelInfo pixelInfo;

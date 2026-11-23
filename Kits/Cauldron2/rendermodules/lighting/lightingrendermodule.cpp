@@ -115,6 +115,8 @@ void LightingRenderModule::Init(const json&)
     defineList.emplace(L"NUM_THREAD_X", std::to_wstring(g_NumThreadX));
     defineList.emplace(L"NUM_THREAD_Y", std::to_wstring(g_NumThreadY));
     defineList.emplace(L"DEF_SSAO", std::to_wstring(1));
+    if (GetConfig()->GetRenderResourceInformation(L"GBufferDepth").RenderResolution)
+        defineList.emplace(L"DEF_RENDER_RESOLUTION_DEPTH", std::to_wstring(1));
 
     // Setup the shaders to build on the pipeline object
     std::wstring shaderPath = L"lighting.hlsl";

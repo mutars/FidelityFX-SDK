@@ -52,7 +52,8 @@
                 "Format": "RGBA8_UNORM",
                 "AllowUAV": true,
                 "RenderResolution": false
-            }
+            },
+            "UpscaleOutputRT": "HDR11Color"
         },
 
         "FontSize": 13,
