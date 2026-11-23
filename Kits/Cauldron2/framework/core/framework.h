@@ -197,6 +197,7 @@ namespace cauldron
 
         std::string MotionVectorGeneration = "";
         std::string GamePadApi = "XInput";
+        std::string ResizeSource = "ClientRect";
 
         // FPS limiter
         uint32_t LimitedFrameRate = 240;

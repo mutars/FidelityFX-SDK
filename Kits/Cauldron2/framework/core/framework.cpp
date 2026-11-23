@@ -856,6 +856,7 @@ namespace cauldron
         m_Config.IgnoreUserInput       = configData.value("IgnoreUserInput", m_Config.IgnoreUserInput);
         m_Config.GamePadInBackground   = configData.value("GamePadInBackground", m_Config.GamePadInBackground);
         m_Config.GamePadApi            = configData.value("GamePadApi", m_Config.GamePadApi);
+        m_Config.ResizeSource          = configData.value("ResizeSource", m_Config.ResizeSource);
         m_Config.ShowUI                = configData.value("ShowUI", m_Config.ShowUI);
         m_Config.VideoMemoryBudgetCheck = configData.value("VideoMemoryBudgetCheck", m_Config.VideoMemoryBudgetCheck);
         m_Config.StablePowerState      = configData.value("StablePowerState", m_Config.StablePowerState);

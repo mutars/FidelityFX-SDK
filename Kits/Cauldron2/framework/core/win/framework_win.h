@@ -41,6 +41,26 @@ namespace cauldron
         PRESENTATIONMODE_BORDERLESS_FULLSCREEN
     };
 
+    enum class ResizeSource
+    {
+        ClientRect,
+        SizeMessage,
+        WindowPosMessage
+    };
+
+    class WindowSizeListener
+    {
+    public:
+        virtual ~WindowSizeListener() = default;
+
+        virtual void OnFitTested(const MONITORINFO& monitorInfo, uint32_t windowWidth, uint32_t windowHeight) = 0;
+        virtual void OnSizeCeilingChanged(const POINT& ceiling) = 0;
+        virtual void OnWindowPosCommitted(const SIZE& screen, const SIZE& client, const WINDOWPOS& windowPos) = 0;
+        virtual void OnWindowPosDiscarded(const WINDOWPOS& windowPos) = 0;
+        virtual void OnCommitReverted(const SIZE& client) = 0;
+        virtual void OnWindowResizeRequested(uint32_t windowWidth, uint32_t windowHeight, UINT flags, bool accepted) = 0;
+    };
+
     class FrameworkInternal : public FrameworkImpl
     {
     public:
@@ -60,6 +80,9 @@ namespace cauldron
 
         const HWND GetHWND() const { return m_WindowHandle; }
         const PresentationMode GetPresentationMode() const { return m_PresentationMode; }
+        ResizeSource GetResizeSource() const { return m_ResizeSource; }
+
+        static void SetWindowSizeListener(WindowSizeListener* pListener) { s_pWindowSizeListener = pListener; }
 
     private:
         FrameworkInternal() = delete;
@@ -71,6 +94,14 @@ namespace cauldron
         void OnResize(uint32_t width, uint32_t height);
         void OnFocusLost();
         void OnFocusGained();
+        void CommitDisplaySize(uint32_t width, uint32_t height);
+        void CommitSizeMessage();
+        void OnSizeCeiling(const MINMAXINFO& minMaxInfo);
+        void OnWindowPosChanged(const WINDOWPOS& windowPos);
+        void CommitWindowPos(const WINDOWPOS& windowPos);
+        void RevertWindowPosCommit();
+        void ResizeWindowToDisplay(const SIZE& client, const SIZE& frame, UINT flags);
+        SIZE WindowFrame() const;
 
         // Internal members
         HWND             m_WindowHandle = 0;
@@ -84,6 +115,17 @@ namespace cauldron
         bool             m_Minimized = false;
         bool             m_Quitting = false;
         int32_t          m_ExitCode = 0;
+
+        ResizeSource     m_ResizeSource = ResizeSource::ClientRect;
+        uint32_t         m_SizeMessageWidth = 0;
+        uint32_t         m_SizeMessageHeight = 0;
+        POINT            m_SizeCeiling = {};
+        SIZE             m_CommittedClient = {};
+        SIZE             m_PreviousClient = {};
+        WINDOWPOS        m_CommittedWindowPos = {};
+        bool             m_HasCommittedWindowPos = false;
+
+        static WindowSizeListener* s_pWindowSizeListener;
     };
 
 } // namespace cauldron

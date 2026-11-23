@@ -39,6 +39,8 @@ namespace cauldron
 {
     static const wchar_t* const s_WINDOW_CLASS_NAME = L"CauldronSample";
 
+    WindowSizeListener* FrameworkInternal::s_pWindowSizeListener = nullptr;
+
     FrameworkInternal::FrameworkInternal(Framework* pFramework, const FrameworkInitParams* pInitParams) :
         FrameworkImpl(pFramework),
         m_InstanceHandle(((FrameworkInitParamsInternal*)pInitParams->AdditionalParams)->InstanceHandle),
@@ -60,6 +62,14 @@ namespace cauldron
 
     void FrameworkInternal::Init()
     {
+        const std::string& resizeSource = m_pFramework->m_Config.ResizeSource;
+        if (resizeSource == "SizeMessage")
+            m_ResizeSource = ResizeSource::SizeMessage;
+        else if (resizeSource == "WindowPosMessage")
+            m_ResizeSource = ResizeSource::WindowPosMessage;
+        else
+            CauldronAssert(ASSERT_CRITICAL, resizeSource == "ClientRect", L"ResizeSource \"%ls\": the display size is taken from \"ClientRect\", \"SizeMessage\" or \"WindowPosMessage\".", StringToWString(resizeSource).c_str());
+
         // Store the exe name for identifier purposes (used in benchmark gathering)
         wchar_t buf[MAX_PATH];
         GetModuleFileNameW(nullptr, buf, MAX_PATH);
@@ -134,6 +144,8 @@ namespace cauldron
         case WM_GETMINMAXINFO:
         {
             LPMINMAXINFO lpmmi = (LPMINMAXINFO)lParam;
+            if (pFramework->m_pImpl->m_ResizeSource == ResizeSource::WindowPosMessage)
+                pFramework->m_pImpl->OnSizeCeiling(*lpmmi);
             lpmmi->ptMinTrackSize.x = 640;
             lpmmi->ptMinTrackSize.y = 480;
             return 0;
@@ -142,7 +154,15 @@ namespace cauldron
         // Handle window resizing
         case WM_SIZE:
         {
-            pFramework->m_pImpl->m_sendResizeEvent = true;
+            if (pFramework->m_pImpl->m_ResizeSource == ResizeSource::ClientRect)
+            {
+                pFramework->m_pImpl->m_sendResizeEvent = true;
+            }
+            else if (pFramework->m_pImpl->m_ResizeSource == ResizeSource::SizeMessage)
+            {
+                pFramework->m_pImpl->m_SizeMessageWidth  = LOWORD(lParam);
+                pFramework->m_pImpl->m_SizeMessageHeight = HIWORD(lParam);
+            }
 
             // Did we minimize/restore?
             if (wParam == SIZE_MINIMIZED)
@@ -152,6 +172,27 @@ namespace cauldron
             else if (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)
             {
                 pFramework->m_pImpl->m_Minimized = false;
+            }
+            break;
+        }
+
+        case WM_EXITSIZEMOVE:
+        {
+            if (pFramework->m_pImpl->m_ResizeSource == ResizeSource::SizeMessage && pFramework->IsRunning())
+            {
+                pFramework->m_pImpl->CommitSizeMessage();
+                return 0;
+            }
+            break;
+        }
+
+        case WM_WINDOWPOSCHANGED:
+        {
+            if (pFramework->m_pImpl->m_ResizeSource == ResizeSource::WindowPosMessage)
+            {
+                if (pFramework->IsRunning() && lParam != 0)
+                    pFramework->m_pImpl->OnWindowPosChanged(*reinterpret_cast<const WINDOWPOS*>(lParam));
+                return 0;
             }
             break;
         }
@@ -399,6 +440,13 @@ namespace cauldron
                 CauldronWarning(L"RunInBackground: SetProcessInformation(ProcessPowerThrottling) failed (%u).", GetLastError());
         }
 
+        if (m_ResizeSource == ResizeSource::WindowPosMessage)
+        {
+            RECT clientRect = {};
+            GetClientRect(m_WindowHandle, &clientRect);
+            m_CommittedClient = { clientRect.right - clientRect.left, clientRect.bottom - clientRect.top };
+        }
+
         // Everything is now initialized and we are entering the "running" state
         m_pFramework->m_Running.store(true);
     }
@@ -443,17 +491,137 @@ namespace cauldron
         {
             RECT clientRect = {};
             GetClientRect(m_WindowHandle, &clientRect);
-            uint32_t width  = clientRect.right - clientRect.left;
-            uint32_t height = clientRect.bottom - clientRect.top;
-            const ResolutionInfo& resInfo = m_pFramework->GetResolutionInfo();
-
-            if (width != resInfo.DisplayWidth || height != resInfo.DisplayHeight)
-                OnResize(width, height);
+            CommitDisplaySize(clientRect.right - clientRect.left, clientRect.bottom - clientRect.top);
 
             m_sendResizeEvent = false;
         }
 
         return !quit;
+    }
+
+    void FrameworkInternal::CommitDisplaySize(uint32_t width, uint32_t height)
+    {
+        const ResolutionInfo& resInfo = m_pFramework->GetResolutionInfo();
+        if (width != 0 && height != 0 && (width != resInfo.DisplayWidth || height != resInfo.DisplayHeight))
+            m_pFramework->ResizeDisplay(width, height);
+    }
+
+    void FrameworkInternal::CommitSizeMessage()
+    {
+        if (m_SizeMessageWidth == 0 || m_SizeMessageHeight == 0)
+            return;
+
+        RECT windowRect = {};
+        RECT clientRect = {};
+        GetWindowRect(m_WindowHandle, &windowRect);
+        GetClientRect(m_WindowHandle, &clientRect);
+        const LONG borderWidth  = (windowRect.right - windowRect.left) - (clientRect.right - clientRect.left);
+        const LONG borderHeight = (windowRect.bottom - windowRect.top) - (clientRect.bottom - clientRect.top);
+        const SIZE border       = { borderWidth > 0 ? borderWidth : 0, borderHeight > 0 ? borderHeight : 0 };
+
+        MONITORINFO monitorInfo = {};
+        monitorInfo.cbSize      = sizeof(monitorInfo);
+        GetMonitorInfoA(MonitorFromWindow(m_WindowHandle, MONITOR_DEFAULTTONEAREST), &monitorInfo);
+
+        const uint32_t windowWidth  = m_SizeMessageWidth + static_cast<uint32_t>(border.cx);
+        const uint32_t windowHeight = m_SizeMessageHeight + static_cast<uint32_t>(border.cy);
+        const bool     fits         = windowWidth <= static_cast<uint32_t>(monitorInfo.rcWork.right - monitorInfo.rcWork.left) &&
+                                      windowHeight <= static_cast<uint32_t>(monitorInfo.rcWork.bottom - monitorInfo.rcWork.top);
+        if (s_pWindowSizeListener)
+            s_pWindowSizeListener->OnFitTested(monitorInfo, windowWidth, windowHeight);
+
+        const SIZE client = { static_cast<LONG>(fits ? m_SizeMessageWidth : m_SizeMessageWidth / 2), static_cast<LONG>(fits ? m_SizeMessageHeight : m_SizeMessageHeight / 2) };
+        CommitDisplaySize(static_cast<uint32_t>(client.cx), static_cast<uint32_t>(client.cy));
+        ResizeWindowToDisplay(client, border, SWP_NOMOVE | SWP_SHOWWINDOW);
+    }
+
+    void FrameworkInternal::OnSizeCeiling(const MINMAXINFO& minMaxInfo)
+    {
+        if (minMaxInfo.ptMaxTrackSize.x == m_SizeCeiling.x && minMaxInfo.ptMaxTrackSize.y == m_SizeCeiling.y)
+            return;
+
+        m_SizeCeiling = minMaxInfo.ptMaxTrackSize;
+        if (s_pWindowSizeListener)
+            s_pWindowSizeListener->OnSizeCeilingChanged(m_SizeCeiling);
+    }
+
+    void FrameworkInternal::OnWindowPosChanged(const WINDOWPOS& windowPos)
+    {
+        const bool committedBefore = m_HasCommittedWindowPos && windowPos.x == m_CommittedWindowPos.x && windowPos.y == m_CommittedWindowPos.y &&
+                                     windowPos.cx == m_CommittedWindowPos.cx && windowPos.cy == m_CommittedWindowPos.cy;
+        if (committedBefore)
+        {
+            if (s_pWindowSizeListener)
+                s_pWindowSizeListener->OnWindowPosDiscarded(windowPos);
+        }
+        else if ((windowPos.flags & SWP_NOSIZE) != 0)
+        {
+            RevertWindowPosCommit();
+        }
+        else
+        {
+            CommitWindowPos(windowPos);
+        }
+    }
+
+    void FrameworkInternal::CommitWindowPos(const WINDOWPOS& windowPos)
+    {
+        const SIZE frame  = WindowFrame();
+        const SIZE screen = { GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+
+        SIZE client = { windowPos.cx - frame.cx, windowPos.cy - frame.cy };
+        if (m_SizeCeiling.x > 0 && client.cx + frame.cx > m_SizeCeiling.x)
+            client.cx = m_SizeCeiling.x - frame.cx;
+        if (m_SizeCeiling.y > 0 && client.cy + frame.cy > m_SizeCeiling.y)
+            client.cy = m_SizeCeiling.y - frame.cy;
+        if (screen.cx > 0 && client.cx > screen.cx)
+            client.cx = screen.cx;
+        if (screen.cy > 0 && client.cy > screen.cy)
+            client.cy = screen.cy;
+
+        if (client.cx <= 0 || client.cy <= 0 || (client.cx == m_CommittedClient.cx && client.cy == m_CommittedClient.cy))
+            return;
+
+        m_PreviousClient        = m_CommittedClient;
+        m_CommittedClient       = client;
+        m_CommittedWindowPos    = windowPos;
+        m_HasCommittedWindowPos = true;
+
+        CommitDisplaySize(static_cast<uint32_t>(client.cx), static_cast<uint32_t>(client.cy));
+        if (s_pWindowSizeListener)
+            s_pWindowSizeListener->OnWindowPosCommitted(screen, client, windowPos);
+
+        ResizeWindowToDisplay(client, frame, SWP_NOMOVE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    }
+
+    void FrameworkInternal::RevertWindowPosCommit()
+    {
+        if (m_PreviousClient.cx <= 0 || m_PreviousClient.cy <= 0)
+            return;
+
+        m_CommittedClient = m_PreviousClient;
+        CommitDisplaySize(static_cast<uint32_t>(m_CommittedClient.cx), static_cast<uint32_t>(m_CommittedClient.cy));
+        if (s_pWindowSizeListener)
+            s_pWindowSizeListener->OnCommitReverted(m_CommittedClient);
+    }
+
+    void FrameworkInternal::ResizeWindowToDisplay(const SIZE& client, const SIZE& frame, UINT flags)
+    {
+        const uint32_t windowWidth  = static_cast<uint32_t>(client.cx + frame.cx);
+        const uint32_t windowHeight = static_cast<uint32_t>(client.cy + frame.cy);
+        const bool     accepted     = SetWindowPos(m_WindowHandle, nullptr, 0, 0, static_cast<int>(windowWidth), static_cast<int>(windowHeight), flags) != FALSE;
+        if (s_pWindowSizeListener)
+            s_pWindowSizeListener->OnWindowResizeRequested(windowWidth, windowHeight, flags, accepted);
+    }
+
+    SIZE FrameworkInternal::WindowFrame() const
+    {
+        RECT frame = {};
+        AdjustWindowRectEx(&frame, static_cast<DWORD>(GetWindowLongPtrW(m_WindowHandle, GWL_STYLE)), GetMenu(m_WindowHandle) != nullptr,
+                           static_cast<DWORD>(GetWindowLongPtrW(m_WindowHandle, GWL_EXSTYLE)));
+        const LONG width  = frame.right - frame.left;
+        const LONG height = frame.bottom - frame.top;
+        return { width > 0 ? width : 0, height > 0 ? height : 0 };
     }
 
     void FrameworkInternal::RunEnd()
