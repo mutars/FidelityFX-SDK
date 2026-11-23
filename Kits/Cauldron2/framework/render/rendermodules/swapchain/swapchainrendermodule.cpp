@@ -30,6 +30,8 @@
 #include "../../swapchain.h"
 #include "../../texture.h"
 
+#include <utility>
+
 namespace cauldron
 {
     void SwapChainRenderModule::Init(const json&)
@@ -102,6 +104,11 @@ namespace cauldron
         m_pOverlayTexture = pOverlay;
     }
 
+    void SwapChainRenderModule::SetPreCopyRecorder(Recorder recorder)
+    {
+        m_PreCopyRecorder = std::move(recorder);
+    }
+
     void SwapChainRenderModule::InitOverlayPipeline()
     {
         RootSignatureDesc signatureDesc;
@@ -131,6 +138,12 @@ namespace cauldron
         GPUScopedProfileCapture SwapchainMarker(pCmdList, L"SwapChain");
 
         m_ConstantData.displayMode = GetFramework()->GetSwapChain()->GetSwapChainDisplayMode();
+
+        if (m_PreCopyRecorder)
+        {
+            m_PreCopyRecorder(pCmdList);
+            SetAllResourceViewHeaps(pCmdList);
+        }
 
         // Cauldron resources need to be transitioned app-side to avoid confusion in states internally
         // Render modules expect resources coming in/going out to be in a shader read state

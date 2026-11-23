@@ -25,6 +25,8 @@
 #include "../../rendermodule.h"
 #include "../../../shaders/shadercommon.h"
 
+#include <functional>
+
 namespace cauldron
 {
     class RasterView;
@@ -54,6 +56,17 @@ namespace cauldron
          */
         void SetOverlayTexture(const Texture* pOverlay);
 
+        using Recorder = std::function<void(CommandList*)>;
+
+        /**
+         * @brief   Replaces the recorder the module calls with its own command list from the next frame on, before it
+         *          copies SwapChainProxy to the back buffer, so what the recorder draws on SwapChainProxy reaches the
+         *          back buffer in the same list. SwapChainProxy comes in, and must go out, in a shader read state.
+         *          The module sets the framework's resource view heaps again after the recorder, and every other
+         *          state its copy reads. An empty recorder records nothing.
+         */
+        void SetPreCopyRecorder(Recorder recorder);
+
     private:
         // No copy, No move
         NO_COPY(SwapChainRenderModule)
@@ -77,6 +90,8 @@ namespace cauldron
         PipelineObject*                 m_pOverlayPipelineObj   = nullptr;
         ParameterSet*                   m_pOverlayParameters    = nullptr;
         const Texture*                  m_pOverlayTexture       = nullptr;
+
+        Recorder                        m_PreCopyRecorder       = {};
     };
 
 } // namespace cauldron
