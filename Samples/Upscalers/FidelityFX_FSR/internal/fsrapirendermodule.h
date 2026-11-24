@@ -121,6 +121,8 @@ public:
      */
     bool UpscalerActive() const { return (m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr) || DlssActive() || StreamlineActive(); }
 
+    bool JitterWalks() const { return UpscalerActive() || (m_UpscaleMethod == Upscaler_Native && m_NativeJitter); }
+
     /**
      * @brief   Returns whether DLSS is selected and not available: ngx_shim.dll or one of its exports is missing, or NGX runs no DLSS super resolution
      *          on the adapter; through Streamline, Streamline runs no DLSS super resolution on the adapter. The frame then renders at the upscaled
@@ -342,6 +344,7 @@ private:
     float           m_MipBias         = cMipBias[static_cast<uint32_t>(FSRScalePreset::Quality)];
     std::optional<float> m_FixedMipBias = {};
     bool            m_TransitionUpscalerInputs = false;
+    bool            m_NativeJitter    = false;
     FSRMaskMode     m_MaskMode        = FSRMaskMode::Manual;
     float           m_Sharpness       = 0.8f;
     uint32_t        m_JitterIndex     = 0;

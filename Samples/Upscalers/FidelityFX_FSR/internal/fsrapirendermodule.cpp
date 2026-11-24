@@ -362,7 +362,10 @@ void FSRRenderModule::Init(const json& initData)
         m_UseMask  = false;
     }
 
-    // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, no camera jitter, the scene
+    if (initData.is_object() && initData.contains("NativeJitter"))
+        m_NativeJitter = initData["NativeJitter"].get<bool>();
+
+    // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, the scene
     // rendered at the display size), 1 FSR (ffxapi), 2 DLSS (NGX, through ngx_shim.dll), 3 DLSS through Streamline. The method the
     // sample starts with, as the UI's "Method" combo sets it. Absent: FSR, as shipped.
     if (initData.is_object() && initData.contains("UpscaleMethod"))
@@ -445,7 +448,7 @@ void FSRRenderModule::EnableModule(bool enabled)
         // Create the FSR context
         UpdateFSRContext(true);
 
-        if (UpscalerActive())
+        if (JitterWalks())
         {
             // Set the jitter callback to use
             CameraJitterCallback jitterCallback = [this](Vec2& values) {
@@ -477,7 +480,7 @@ void FSRRenderModule::EnableModule(bool enabled)
                 const uint32_t jitterIndex = forcedPhase >= 0 ? static_cast<uint32_t>(forcedPhase) : walkIndex;
 
                 int32_t jitterPhaseCount;
-                if (m_UpscaleMethod == Upscaler_DLSS || m_UpscaleMethod == Upscaler_Streamline)
+                if (m_UpscaleMethod != Upscaler_FSRAPI)
                 {
                     jitterPhaseCount = DlssJitterPhaseCount(resInfo);
                     DlssJitterOffset(jitterIndex, jitterPhaseCount, m_JitterX, m_JitterY);
