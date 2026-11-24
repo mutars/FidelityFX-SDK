@@ -92,6 +92,7 @@ xcopy /y $(ProjectDir)..\framework\shaders\fidelityfx\ $(SolutionDir)$(OutDir)sh
 xcopy /y $(ProjectDir)..\framework\shaders\fidelityfx\spd\ $(SolutionDir)$(OutDir)shaders\fidelityfx\spd\
 xcopy /y $(ProjectDir)..\framework\shaders\fidelityfx\parallelsort\ $(SolutionDir)$(OutDir)shaders\fidelityfx\parallelsort\
 xcopy /y $(ProjectDir)..\rendermodules\animatedtextures\shaders\ $(SolutionDir)$(OutDir)shaders\
+xcopy /y $(ProjectDir)..\rendermodules\debugmesh\shaders\ $(SolutionDir)$(OutDir)shaders\
 xcopy /y $(ProjectDir)..\rendermodules\gbuffer\shaders\ $(SolutionDir)$(OutDir)shaders\
 xcopy /y $(ProjectDir)..\rendermodules\gpuparticle\shaders\ $(SolutionDir)$(OutDir)shaders\
 xcopy /y $(ProjectDir)..\rendermodules\lighting\shaders\ $(SolutionDir)$(OutDir)shaders\
@@ -139,6 +140,7 @@ xcopy /y $(ProjectDir)..\framework\shaders\fidelityfx\ $(SolutionDir)$(OutDir)sh
 xcopy /y $(ProjectDir)..\framework\shaders\fidelityfx\spd\ $(SolutionDir)$(OutDir)shaders\fidelityfx\spd\
 xcopy /y $(ProjectDir)..\framework\shaders\fidelityfx\parallelsort\ $(SolutionDir)$(OutDir)shaders\fidelityfx\parallelsort\
 xcopy /y $(ProjectDir)..\rendermodules\animatedtextures\shaders\ $(SolutionDir)$(OutDir)shaders\
+xcopy /y $(ProjectDir)..\rendermodules\debugmesh\shaders\ $(SolutionDir)$(OutDir)shaders\
 xcopy /y $(ProjectDir)..\rendermodules\gbuffer\shaders\ $(SolutionDir)$(OutDir)shaders\
 xcopy /y $(ProjectDir)..\rendermodules\gpuparticle\shaders\ $(SolutionDir)$(OutDir)shaders\
 xcopy /y $(ProjectDir)..\rendermodules\lighting\shaders\ $(SolutionDir)$(OutDir)shaders\
@@ -240,6 +242,7 @@ xcopy /y $(ProjectDir)..\..\OpenSource\amd\ags\amd_ags_x64.dll $(SolutionDir)$(O
     <ClCompile Include="..\framework\render\uploadheap.cpp" />
     <ClCompile Include="..\framework\render\win\shaderbuilder_win.cpp" />
     <ClCompile Include="..\rendermodules\animatedtextures\animatedtexturesrendermodule.cpp" />
+    <ClCompile Include="..\rendermodules\debugmesh\debugmeshrendermodule.cpp" />
     <ClCompile Include="..\rendermodules\gbuffer\gbufferrendermodule.cpp" />
     <ClCompile Include="..\rendermodules\gpuparticle\gpuparticlerendermodule.cpp" />
     <ClCompile Include="..\rendermodules\gpuparticle\parallelsort.cpp" />
@@ -396,6 +399,7 @@ xcopy /y $(ProjectDir)..\..\OpenSource\amd\ags\amd_ags_x64.dll $(SolutionDir)$(O
     <ClInclude Include="..\framework\shaders\fidelityfx\parallelsort\ffx_parallelsort_common.h" />
     <ClInclude Include="..\framework\shaders\fidelityfx\spd\ffx_spd.h" />
     <ClInclude Include="..\rendermodules\animatedtextures\animatedtexturesrendermodule.h" />
+    <ClInclude Include="..\rendermodules\debugmesh\debugmeshrendermodule.h" />
     <ClInclude Include="..\rendermodules\gbuffer\gbufferrendermodule.h" />
     <ClInclude Include="..\rendermodules\gpuparticle\gpuparticlerendermodule.h" />
     <ClInclude Include="..\rendermodules\gpuparticle\parallelsort.h" />
@@ -416,6 +420,9 @@ xcopy /y $(ProjectDir)..\..\OpenSource\amd\ags\amd_ags_x64.dll $(SolutionDir)$(O
   </ItemGroup>
   <ItemGroup>
     <Text Include="..\rendermodules\animatedtextures\shaders\AnimatedTexture.hlsl">
+      <FileType>Document</FileType>
+    </Text>
+    <Text Include="..\rendermodules\debugmesh\shaders\debugmesh.hlsl">
       <FileType>Document</FileType>
     </Text>
     <Text Include="..\rendermodules\gbuffer\shaders\gbufferps.hlsl">

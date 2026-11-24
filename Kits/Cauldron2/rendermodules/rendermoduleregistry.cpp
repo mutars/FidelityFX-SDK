@@ -26,6 +26,7 @@
 // All available render modules listed here so we can register their types for creation if needed
 
 // Cauldron render modules
+#include "debugmesh/debugmeshrendermodule.h"
 #include "gbuffer/gbufferrendermodule.h"
 #include "gpuparticle/gpuparticlerendermodule.h"
 #include "hostpass/hostpassrendermodule.h"
@@ -54,6 +55,7 @@ namespace rendermodule
         RenderModuleFactory::RegisterModule<AnimatedTexturesRenderModule>("AnimatedTexturesRenderModule");
         RenderModuleFactory::RegisterModule<SolidRectRenderModule>("SolidRectRenderModule");
         RenderModuleFactory::RegisterModule<HostPassRenderModule>("HostPassRenderModule");
+        RenderModuleFactory::RegisterModule<DebugMeshRenderModule>("DebugMeshRenderModule");
     }
 
 } // namespace rendermodule

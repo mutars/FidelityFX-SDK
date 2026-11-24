@@ -23,6 +23,9 @@
     <Filter Include="Source Files\Rendermodules\AnimatedTextures">
       <UniqueIdentifier>{9aaf5af7-3273-40c2-929f-a3657aa755fd}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Rendermodules\DebugMesh">
+      <UniqueIdentifier>{83462d08-9c42-42ad-9a9b-8f645c23bc93}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\Rendermodules\GBuffer">
       <UniqueIdentifier>{c2bc6acc-29f7-4a58-8398-ba171ec04e72}</UniqueIdentifier>
     </Filter>
@@ -52,6 +55,9 @@
     </Filter>
     <Filter Include="Source Files\Rendermodules\AnimatedTextures\Shaders">
       <UniqueIdentifier>{8a626029-d6fc-46bf-9425-7a9d2f00ff62}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Rendermodules\DebugMesh\Shaders">
+      <UniqueIdentifier>{55327d6f-87c3-43ad-9142-a038317366ba}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\Rendermodules\GBuffer\Config">
       <UniqueIdentifier>{9382051d-1f33-4d0d-a574-0527f4569f5e}</UniqueIdentifier>
@@ -129,6 +135,9 @@
     </ClCompile>
     <ClCompile Include="..\rendermodules\animatedtextures\animatedtexturesrendermodule.cpp">
       <Filter>Source Files\Rendermodules\AnimatedTextures</Filter>
+    </ClCompile>
+    <ClCompile Include="..\rendermodules\debugmesh\debugmeshrendermodule.cpp">
+      <Filter>Source Files\Rendermodules\DebugMesh</Filter>
     </ClCompile>
     <ClCompile Include="..\rendermodules\gbuffer\gbufferrendermodule.cpp">
       <Filter>Source Files\Rendermodules\GBuffer</Filter>
@@ -419,6 +428,9 @@
     </ClInclude>
     <ClInclude Include="..\rendermodules\animatedtextures\animatedtexturesrendermodule.h">
       <Filter>Source Files\Rendermodules\AnimatedTextures</Filter>
+    </ClInclude>
+    <ClInclude Include="..\rendermodules\debugmesh\debugmeshrendermodule.h">
+      <Filter>Source Files\Rendermodules\DebugMesh</Filter>
     </ClInclude>
     <ClInclude Include="..\rendermodules\gbuffer\gbufferrendermodule.h">
       <Filter>Source Files\Rendermodules\GBuffer</Filter>
@@ -865,6 +877,9 @@
     </Text>
     <Text Include="..\rendermodules\animatedtextures\shaders\AnimatedTexture.hlsl">
       <Filter>Source Files\Rendermodules\AnimatedTextures\Shaders</Filter>
+    </Text>
+    <Text Include="..\rendermodules\debugmesh\shaders\debugmesh.hlsl">
+      <Filter>Source Files\Rendermodules\DebugMesh\Shaders</Filter>
     </Text>
     <Text Include="..\framework\config\cauldronconfig.json">
       <Filter>Source Files\Config</Filter>
