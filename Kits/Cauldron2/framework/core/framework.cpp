@@ -473,6 +473,13 @@ namespace cauldron
         // Flush for good measure one last time before shutting down to make sure nothing is still in the pipes
         m_pDevice->FlushAllCommandQueues();
 
+        for (CommandList* pCmdList : m_vecHeldCmdLists)
+            delete pCmdList;
+        for (CommandList* pCmdList : m_vecReleasedCmdLists)
+            delete pCmdList;
+        m_vecHeldCmdLists.clear();
+        m_vecReleasedCmdLists.clear();
+
         // Let the sample know we are shutting down in case there is some cleanup it needs to do
         Log::Write(LOGLEVEL_TRACE, L"Shutting down sample.");
         DoSampleShutdown();
@@ -1802,13 +1809,15 @@ namespace cauldron
                 {
                     if (callback.second.first->ModuleEnabled() && callback.second.first->ModuleReady())
                     {
-                        m_pCmdListForFrame = m_pDevice->CreateCommandList(L"RenderModuleGraphicsCmdList", CommandQueue::Graphics);
-                        SetAllResourceViewHeaps(m_pCmdListForFrame);
+                        RunFrameWork(callback.second.first, [this, &callback]() {
+                            m_pCmdListForFrame = m_pDevice->CreateCommandList(L"RenderModuleGraphicsCmdList", CommandQueue::Graphics);
+                            SetAllResourceViewHeaps(m_pCmdListForFrame);
+                            m_vecCmdListsForFrame.push_back(m_pCmdListForFrame);
 
-                        double effectiveDelta = (AnimationComponentMgr::Get() && AnimationComponentMgr::Get()->IsPaused()) ? 0.0 : m_DeltaTime;
-                        callback.second.second(effectiveDelta, m_pCmdListForFrame);
-                        CloseCmdList(m_pCmdListForFrame);
-                        m_vecCmdListsForFrame.push_back(m_pCmdListForFrame);
+                            double effectiveDelta = (AnimationComponentMgr::Get() && AnimationComponentMgr::Get()->IsPaused()) ? 0.0 : m_DeltaTime;
+                            callback.second.second(effectiveDelta, m_pCmdListForFrame);
+                            CloseCmdList(m_pCmdListForFrame);
+                        });
                     }
                 }
             }
@@ -1818,7 +1827,33 @@ namespace cauldron
 
         // EndFrame will close and submit all active command lists and
         // kick off the work for execution before performing a Present()
-        EndFrame();
+        RunFrameWork(nullptr, [this]() { EndFrame(); });
+    }
+
+    void Framework::RunFrameWork(const RenderModule* pRenderModule, const std::function<void()>& work)
+    {
+        if (m_FrameWorkRunner)
+            m_FrameWorkRunner(pRenderModule, work);
+        else
+            work();
+    }
+
+    void Framework::HoldCommandList(CommandList* pCmdList)
+    {
+        m_vecHeldCmdLists.push_back(pCmdList);
+    }
+
+    void Framework::SubmitCommandList(CommandList* pCmdList)
+    {
+        CauldronAssert(ASSERT_CRITICAL, m_FrameOpen, L"Framework: Trying to submit a command list outside of BeginFrame/EndFrame.");
+        m_vecHeldCmdLists.erase(std::remove(m_vecHeldCmdLists.begin(), m_vecHeldCmdLists.end(), pCmdList), m_vecHeldCmdLists.end());
+        m_vecCmdListsForFrame.push_back(pCmdList);
+    }
+
+    void Framework::ReleaseCommandList(CommandList* pCmdList)
+    {
+        m_vecHeldCmdLists.erase(std::remove(m_vecHeldCmdLists.begin(), m_vecHeldCmdLists.end(), pCmdList), m_vecHeldCmdLists.end());
+        m_vecReleasedCmdLists.push_back(pCmdList);
     }
 
     // Handles start of frame logic (like frame count update and delta time calculations)
@@ -1980,7 +2015,14 @@ namespace cauldron
         }
 
         // Submit all of the command lists we've accumulated over the render module executions this frame
-        m_pDevice->SubmitCmdListBatch(m_vecCmdListsForFrame, CommandQueue::Graphics, true);
+        std::vector<CommandList*> completedCmdLists;
+        completedCmdLists.swap(m_vecReleasedCmdLists);
+        for (CommandList* pCmdList : m_vecCmdListsForFrame)
+        {
+            if (std::find(m_vecHeldCmdLists.begin(), m_vecHeldCmdLists.end(), pCmdList) == m_vecHeldCmdLists.end())
+                completedCmdLists.push_back(pCmdList);
+        }
+        m_pDevice->SubmitCmdListBatch(m_vecCmdListsForFrame, completedCmdLists, CommandQueue::Graphics, true);
 
         // End the frame of the profiler
         m_pProfiler->EndFrame(m_pCmdListForFrame);

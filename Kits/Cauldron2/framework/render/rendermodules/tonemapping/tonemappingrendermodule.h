@@ -58,6 +58,9 @@ private:
     NO_COPY(ToneMappingRenderModule)
     NO_MOVE(ToneMappingRenderModule)
 
+    const cauldron::Texture* CreateInPlaceTarget() const;
+    void CopyToneMappedImageToInput(cauldron::CommandList* pCmdList) const;
+
 private:
     // Constant data
     uint32_t m_DispatchThreadGroupCountXY[2];
@@ -94,5 +97,6 @@ private:
     uint32_t m_curDoubleBufferedTextureIndex = 0;
 
     bool m_AutoExposure = true;
+    bool m_InPlace = false;
     bool shouldClearRenderTargets = true;
 };

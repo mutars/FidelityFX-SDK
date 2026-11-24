@@ -439,6 +439,28 @@ namespace cauldron
          */
         void SetFrameStep(double seconds) { m_FrameStep = seconds; }
 
+        using FrameWorkRunner = std::function<void(const RenderModule*, const std::function<void()>&)>;
+
+        /**
+         * @brief   Sets the runner <c><i>RenderFrame()</i></c> hands the frame's work to, one share at a time and in frame order: each render module's command list recording, with the module, and the submission and present that end the frame, with no module. The runner runs the work before it returns, on a thread it chooses. Without a runner (default) the work runs on the calling thread.
+         */
+        void SetFrameWorkRunner(FrameWorkRunner runner) { m_FrameWorkRunner = std::move(runner); }
+
+        /**
+         * @brief   Keeps a command list of the frame alive after the frame's submission, so it can be submitted again: the framework no longer deletes it. <c><i>SubmitCommandList()</i></c> or <c><i>ReleaseCommandList()</i></c> hands it back.
+         */
+        void HoldCommandList(CommandList* pCmdList);
+
+        /**
+         * @brief   Adds a closed command list to the frame's submission, after the lists recorded so far: from a render module's execute callback, right after the module's own list. The framework deletes it once the frame's work completed, unless it is held again.
+         */
+        void SubmitCommandList(CommandList* pCmdList);
+
+        /**
+         * @brief   Hands a held command list back without submitting it. The framework deletes it once the next frame's work completed, or at shutdown.
+         */
+        void ReleaseCommandList(CommandList* pCmdList);
+
         /**
          * @brief   Resizes the swap chain and every resolution-dependent resource to a new display size, as a window resize does. The window keeps its size. Call between frames.
          */
@@ -804,6 +826,7 @@ namespace cauldron
         bool AreDependenciesPresent(const std::set<std::string>&, const std::set<std::string>&) const;
         bool CheckVideoMemoryBudget(bool beforeResize);
         bool ValidateVideoMemoryForResize(uint32_t width, uint32_t height);
+        void RunFrameWork(const RenderModule* pRenderModule, const std::function<void()>& work);
 
     private:
         FrameworkInternal*                      m_pImpl = nullptr;
@@ -866,12 +889,15 @@ namespace cauldron
         std::chrono::time_point<std::chrono::system_clock> m_LastFrameTime;
         double                  m_DeltaTime = 0.0;
         double                  m_FrameStep = -1.0;                      // Below 0: m_DeltaTime follows the wall clock
+        FrameWorkRunner         m_FrameWorkRunner = nullptr;
         uint64_t                m_FrameID   = static_cast<uint64_t>(-1); // Start at -1 so that the first frame is 0 (as we increment on begin frame)
         CommandList*            m_pCmdListForFrame = nullptr;            // Valid between Begin/EndFrame only
         bool                    m_FrameOpen = false;                     // True between Begin/EndFrame only
 
         CommandList*                                       m_pDeviceCmdListForFrame = nullptr;    // Valid between Begin/EndFrame only
         std::vector<CommandList*>                          m_vecCmdListsForFrame;                 // Valid between Begin/EndFrame only
+        std::vector<CommandList*>                          m_vecHeldCmdLists;
+        std::vector<CommandList*>                          m_vecReleasedCmdLists;
 
         // Profiling/Perf data
         Profiler*               m_pProfiler = nullptr;

@@ -89,9 +89,13 @@ namespace cauldron
         delete m_pOverlayRootSignature;
         delete m_pOverlayPipelineObj;
         delete m_pOverlayParameters;
+
+        delete m_pSourceParameters;
+        delete m_pSourceOverlayParameters;
+        delete m_pProxyPipelineObj;
     }
 
-    void SwapChainRenderModule::SetOverlayTexture(const Texture* pOverlay)
+    void SwapChainRenderModule::SetOverlayTexture(const Texture* pOverlay, ResourceState overlayState)
     {
         if (pOverlay != nullptr)
         {
@@ -100,8 +104,44 @@ namespace cauldron
             if (m_pOverlayPipelineObj == nullptr)
                 InitOverlayPipeline();
             m_pOverlayParameters->SetTextureSRV(pOverlay, ViewDimension::Texture2D, 1);
+            if (m_pSourceOverlayParameters != nullptr)
+                m_pSourceOverlayParameters->SetTextureSRV(pOverlay, ViewDimension::Texture2D, 1);
         }
         m_pOverlayTexture = pOverlay;
+        m_OverlayState    = overlayState;
+    }
+
+    void SwapChainRenderModule::SetSourceTexture(const Texture* pSource)
+    {
+        CauldronAssert(ASSERT_CRITICAL, m_pSourceTexture == nullptr, L"The swap chain source texture is set once.");
+        CauldronAssert(ASSERT_CRITICAL,
+            pSource != nullptr && pSource->GetDesc().Width == m_pTexture->GetDesc().Width && pSource->GetDesc().Height == m_pTexture->GetDesc().Height,
+            L"The swap chain source texture must have the display size.");
+        m_pSourceTexture = pSource;
+
+        m_pSourceParameters = ParameterSet::CreateParameterSet(m_pRootSignature);
+        m_pSourceParameters->SetRootConstantBufferResource(GetDynamicBufferPool()->GetResource(), sizeof(SwapchainCBData), 0);
+        m_pSourceParameters->SetTextureSRV(m_pSourceTexture, ViewDimension::Texture2D, 0);
+
+        if (m_pOverlayPipelineObj != nullptr)
+        {
+            m_pSourceOverlayParameters = CreateOverlayParameters(m_pSourceTexture);
+            if (m_pOverlayTexture != nullptr)
+                m_pSourceOverlayParameters->SetTextureSRV(m_pOverlayTexture, ViewDimension::Texture2D, 1);
+        }
+
+        m_pProxyRasterView = GetRasterViewAllocator()->RequestRasterView(m_pTexture, ViewDimension::Texture2D);
+
+        PipelineDesc psoDesc;
+        psoDesc.SetRootSignature(m_pRootSignature);
+        ShaderBuildDesc vertexDesc = ShaderBuildDesc::Vertex(L"fullscreen.hlsl", L"FullscreenVS", ShaderModel::SM6_0, nullptr);
+        psoDesc.AddShaderDesc(vertexDesc);
+        ShaderBuildDesc pixelDesc = ShaderBuildDesc::Pixel(L"copytexture.hlsl", L"CopyTextureToSwapChainPS", ShaderModel::SM6_0, nullptr);
+        psoDesc.AddShaderDesc(pixelDesc);
+        psoDesc.AddPrimitiveTopology(PrimitiveTopologyType::Triangle);
+        psoDesc.AddRasterFormats(m_pTexture->GetFormat());
+
+        m_pProxyPipelineObj = PipelineObject::CreatePipelineObject(L"SwapChainProxyFillPass_PipelineObj", psoDesc);
     }
 
     void SwapChainRenderModule::SetPreCopyRecorder(Recorder recorder)
@@ -128,9 +168,42 @@ namespace cauldron
 
         m_pOverlayPipelineObj = PipelineObject::CreatePipelineObject(L"SwapChainOverlayPass_PipelineObj", psoDesc);
 
-        m_pOverlayParameters = ParameterSet::CreateParameterSet(m_pOverlayRootSignature);
-        m_pOverlayParameters->SetRootConstantBufferResource(GetDynamicBufferPool()->GetResource(), sizeof(SwapchainCBData), 0);
-        m_pOverlayParameters->SetTextureSRV(m_pTexture, ViewDimension::Texture2D, 0);
+        m_pOverlayParameters = CreateOverlayParameters(m_pTexture);
+        if (m_pSourceTexture != nullptr)
+            m_pSourceOverlayParameters = CreateOverlayParameters(m_pSourceTexture);
+    }
+
+    ParameterSet* SwapChainRenderModule::CreateOverlayParameters(const Texture* pImage) const
+    {
+        ParameterSet* pParameters = ParameterSet::CreateParameterSet(m_pOverlayRootSignature);
+        pParameters->SetRootConstantBufferResource(GetDynamicBufferPool()->GetResource(), sizeof(SwapchainCBData), 0);
+        pParameters->SetTextureSRV(pImage, ViewDimension::Texture2D, 0);
+        return pParameters;
+    }
+
+    void SwapChainRenderModule::FillProxyFromSource(CommandList* pCmdList)
+    {
+        Barrier barrier = Barrier::Transition(m_pTexture->GetResource(), ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource, ResourceState::RenderTargetResource);
+        ResourceBarrier(pCmdList, 1, &barrier);
+
+        BeginRaster(pCmdList, 1, &m_pProxyRasterView);
+
+        BufferAddressInfo bufferInfo = GetDynamicBufferPool()->AllocConstantBuffer(sizeof(SwapchainCBData), &m_ConstantData);
+        m_pSourceParameters->UpdateRootConstantBuffer(&bufferInfo, 0);
+        m_pSourceParameters->Bind(pCmdList, m_pProxyPipelineObj);
+
+        const ResolutionInfo& resInfo = GetFramework()->GetResolutionInfo();
+        SetViewportScissorRect(pCmdList, 0, 0, resInfo.DisplayWidth, resInfo.DisplayHeight, 0.f, 1.f);
+
+        SetPrimitiveTopology(pCmdList, PrimitiveTopology::TriangleList);
+        SetPipelineState(pCmdList, m_pProxyPipelineObj);
+
+        DrawInstanced(pCmdList, 3);
+
+        EndRaster(pCmdList);
+
+        barrier = Barrier::Transition(m_pTexture->GetResource(), ResourceState::RenderTargetResource, ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
+        ResourceBarrier(pCmdList, 1, &barrier);
     }
 
     void SwapChainRenderModule::Execute(double, CommandList* pCmdList)
@@ -141,6 +214,8 @@ namespace cauldron
 
         if (m_PreCopyRecorder)
         {
+            if (m_pSourceTexture != nullptr)
+                FillProxyFromSource(pCmdList);
             m_PreCopyRecorder(pCmdList);
             SetAllResourceViewHeaps(pCmdList);
         }
@@ -153,11 +228,20 @@ namespace cauldron
         ResourceViewInfo viewInfo = GetFramework()->GetSwapChain()->GetBackBufferRTV();
         ClearRenderTarget(pCmdList, &viewInfo, m_pBackbufferClearColor);
 
+        const ResourceState shaderReadState = ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource;
+        if (m_pOverlayTexture != nullptr && m_OverlayState != shaderReadState)
+        {
+            Barrier overlayBarrier = Barrier::Transition(m_pOverlayTexture->GetResource(), m_OverlayState, shaderReadState);
+            ResourceBarrier(pCmdList, 1, &overlayBarrier);
+        }
+
         BeginRaster(pCmdList, 1, &m_pRasterView);
 
         // With an overlay set, the compose pass replaces the plain copy
-        PipelineObject* pPipelineObj = m_pOverlayTexture != nullptr ? m_pOverlayPipelineObj : m_pPipelineObj;
-        ParameterSet*   pParameters  = m_pOverlayTexture != nullptr ? m_pOverlayParameters : m_pParameters;
+        const bool      presentsSource = m_pSourceTexture != nullptr && !m_PreCopyRecorder;
+        PipelineObject* pPipelineObj   = m_pOverlayTexture != nullptr ? m_pOverlayPipelineObj : m_pPipelineObj;
+        ParameterSet*   pParameters    = m_pOverlayTexture != nullptr ? (presentsSource ? m_pSourceOverlayParameters : m_pOverlayParameters)
+                                                                      : (presentsSource ? m_pSourceParameters : m_pParameters);
 
         // Allocate a dynamic constant buffers and set
         BufferAddressInfo bufferInfo  = GetDynamicBufferPool()->AllocConstantBuffer(sizeof(SwapchainCBData), &m_ConstantData);

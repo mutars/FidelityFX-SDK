@@ -308,6 +308,8 @@ private:
     cauldron::ResolutionInfo UpdateResolution(uint32_t displayWidth, uint32_t displayHeight);
     void                     UpdateFSRContext(bool enabled);
 
+    std::vector<cauldron::Barrier> UpscalerEvaluateBarriers() const;
+
     void                      InitDlss();
     bool                      DlssActive() const { return m_UpscaleMethod == Upscaler_DLSS && m_Dlss.Supported() && !m_DlssBroken; }
     DlssUpscaler::QualityMode DlssQuality() const;
@@ -327,6 +329,7 @@ private:
     float           m_GenerationRectRatioY = 1.0f;
     float           m_MipBias         = cMipBias[static_cast<uint32_t>(FSRScalePreset::Quality)];
     std::optional<float> m_FixedMipBias = {};
+    bool            m_TransitionUpscalerInputs = false;
     FSRMaskMode     m_MaskMode        = FSRMaskMode::Manual;
     float           m_Sharpness       = 0.8f;
     uint32_t        m_JitterIndex     = 0;

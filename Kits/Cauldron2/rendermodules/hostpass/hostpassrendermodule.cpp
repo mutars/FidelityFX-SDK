@@ -22,6 +22,9 @@
 
 #include "hostpassrendermodule.h"
 
+#include "../../framework/core/framework.h"
+#include "../../framework/render/commandlist.h"
+#include "../../framework/render/device.h"
 #include "../../framework/render/profiler.h"
 
 #include <utility>
@@ -43,8 +46,53 @@ void HostPassRenderModule::SetRecorder(Recorder recorder)
     SetModuleEnabled(static_cast<bool>(m_Recorder));
 }
 
+void HostPassRenderModule::SetHoldCommandList(bool hold)
+{
+    m_HoldCmdList = hold;
+    if (!hold)
+        HandBackHeldCommandList();
+}
+
+bool HostPassRenderModule::ResubmitHeldCommandListOnce(Recorder entryRecorder)
+{
+    if (m_pHeldCmdList == nullptr)
+        return false;
+    m_ResubmitHeldCmdList   = true;
+    m_ResubmitEntryRecorder = std::move(entryRecorder);
+    return true;
+}
+
+void HostPassRenderModule::HandBackHeldCommandList()
+{
+    if (m_pHeldCmdList != nullptr)
+        GetFramework()->ReleaseCommandList(m_pHeldCmdList);
+    m_pHeldCmdList          = nullptr;
+    m_ResubmitHeldCmdList   = false;
+    m_ResubmitEntryRecorder = {};
+}
+
 void HostPassRenderModule::Execute(double, CommandList* pCmdList)
 {
     GPUScopedProfileCapture hostPassMarker(pCmdList, L"HostPass");
     m_Recorder(pCmdList);
+
+    if (!m_HoldCmdList)
+        return;
+
+    if (m_ResubmitHeldCmdList)
+    {
+        if (m_ResubmitEntryRecorder)
+        {
+            CommandList* pEntryCmdList = GetDevice()->CreateCommandList(L"HostPassResubmitEntryCmdList", CommandQueue::Graphics);
+            m_ResubmitEntryRecorder(pEntryCmdList);
+            CloseCmdList(pEntryCmdList);
+            GetFramework()->SubmitCommandList(pEntryCmdList);
+        }
+        GetFramework()->SubmitCommandList(m_pHeldCmdList);
+        m_pHeldCmdList = nullptr;
+    }
+    HandBackHeldCommandList();
+
+    m_pHeldCmdList = pCmdList;
+    GetFramework()->HoldCommandList(pCmdList);
 }

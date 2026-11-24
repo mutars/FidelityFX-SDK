@@ -67,12 +67,35 @@ public:
     */
     void SetRecorder(Recorder recorder);
 
+    /**
+    * @brief   While on, the module keeps the command list it records alive after the frame's submission, until it records its
+    *          next list or holding is turned off, so the list can be submitted once more. Off by default.
+    */
+    void SetHoldCommandList(bool hold);
+
+    /**
+    * @brief   The next frame the module records submits the held command list once more, right after that frame's own list,
+    *          preceded by a list the entry recorder records when one is given. Returns false when no list is held.
+    */
+    bool ResubmitHeldCommandListOnce(Recorder entryRecorder);
+
+    /**
+    * @brief   Returns whether the held command list is to be submitted once more.
+    */
+    bool HeldCommandListResubmitPending() const { return m_ResubmitHeldCmdList; }
+
 private:
     // No copy, No move
     NO_COPY(HostPassRenderModule)
     NO_MOVE(HostPassRenderModule)
 
+    void HandBackHeldCommandList();
+
 private:
 
-    Recorder m_Recorder = {};
+    Recorder               m_Recorder              = {};
+    bool                   m_HoldCmdList           = false;
+    cauldron::CommandList* m_pHeldCmdList          = nullptr;
+    bool                   m_ResubmitHeldCmdList   = false;
+    Recorder               m_ResubmitEntryRecorder = {};
 };

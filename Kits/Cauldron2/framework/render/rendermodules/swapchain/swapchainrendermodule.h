@@ -51,10 +51,19 @@ namespace cauldron
         /**
          * @brief   Composes the given display-size texture, premultiplied, over the image the module copies to
          *          the back buffer, from the next frame on: rgb = overlay.rgb + image.rgb * (1 - overlay.a).
-         *          The texture is read in a shader read state. Nullptr returns the module to the plain copy.
+         *          The texture comes in in overlayState; the module transitions it to a shader read state before it
+         *          reads it and leaves it there. Nullptr returns the module to the plain copy.
          *          Call it outside a frame; the first texture builds the compose pipeline.
          */
-        void SetOverlayTexture(const Texture* pOverlay);
+        void SetOverlayTexture(const Texture* pOverlay, ResourceState overlayState = ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
+
+        /**
+         * @brief   Presents the given display-size texture in place of SwapChainProxy: the copy to the back buffer, and
+         *          the overlay compose, read it. While a pre-copy recorder is set, the module first draws the texture
+         *          into SwapChainProxy in its own list, so the recorder draws over it, and copies SwapChainProxy.
+         *          The texture is read in a shader read state. Call it once, before the first frame.
+         */
+        void SetSourceTexture(const Texture* pSource);
 
         using Recorder = std::function<void(CommandList*)>;
 
@@ -73,6 +82,8 @@ namespace cauldron
         NO_MOVE(SwapChainRenderModule)
 
         void InitOverlayPipeline();
+        ParameterSet* CreateOverlayParameters(const Texture* pImage) const;
+        void FillProxyFromSource(CommandList* pCmdList);
 
     private:
 
@@ -90,6 +101,13 @@ namespace cauldron
         PipelineObject*                 m_pOverlayPipelineObj   = nullptr;
         ParameterSet*                   m_pOverlayParameters    = nullptr;
         const Texture*                  m_pOverlayTexture       = nullptr;
+        ResourceState                   m_OverlayState          = ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource;
+
+        const Texture*                  m_pSourceTexture           = nullptr;
+        ParameterSet*                   m_pSourceParameters        = nullptr;
+        ParameterSet*                   m_pSourceOverlayParameters = nullptr;
+        PipelineObject*                 m_pProxyPipelineObj        = nullptr;
+        const RasterView*               m_pProxyRasterView         = nullptr;
 
         Recorder                        m_PreCopyRecorder       = {};
     };

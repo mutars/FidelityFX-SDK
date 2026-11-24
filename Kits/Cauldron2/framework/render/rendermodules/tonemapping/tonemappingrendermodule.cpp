@@ -40,6 +40,8 @@
 #include "../../../../../../FidelityFX/api/internal/gpu/ffx_core.h"
 #include "../../../../../../FidelityFX/upscalers/fsr3/include/gpu/spd/ffx_spd.h"
 
+#include <utility>
+
 using namespace cauldron;
 
 constexpr uint32_t g_NumThreadX = 8;
@@ -60,7 +62,10 @@ ToneMappingRenderModule::ToneMappingRenderModule(const wchar_t* pName) :
 void ToneMappingRenderModule::Init(const json& initData)
 {
     if (initData.is_object())
+    {
         m_AutoExposure = initData.value("AutoExposure", m_AutoExposure);
+        m_InPlace      = initData.value("InPlace", m_InPlace);
+    }
 
     // Get the proper pre-tone map color target
     m_pRenderTargetIn = GetFramework()->GetRenderTexture(L"UpscaleOutputRT");
@@ -68,7 +73,7 @@ void ToneMappingRenderModule::Init(const json& initData)
     m_TransitionRenderTargetIn = m_pRenderTargetIn != GetFramework()->GetRenderTexture(L"HDR11Color");
 
     // Get the proper post tone map color target
-    m_pRenderTargetOut = GetFramework()->GetRenderTexture(L"SwapChainProxy");
+    m_pRenderTargetOut = m_InPlace ? CreateInPlaceTarget() : GetFramework()->GetRenderTexture(L"SwapChainProxy");
     CauldronAssert(ASSERT_CRITICAL, m_pRenderTargetOut != nullptr, L"Couldn't find the render target for the tone mapper output");
 
     m_pDistortionField[0] = GetFramework()->GetRenderTexture(L"DistortionField0");
@@ -361,6 +366,9 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
         ResourceBarrier(pCmdList, 1, &barrier);
     }
 
+    if (m_InPlace)
+        CopyToneMappedImageToInput(pCmdList);
+
     if (m_TransitionRenderTargetIn)
     {
         Barrier barrier = Barrier::Transition(m_pRenderTargetIn->GetResource(),
@@ -426,6 +434,45 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
             ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource);
         ResourceBarrier(pCmdList, 1, &barrierToRead);
     }
+}
+
+const Texture* ToneMappingRenderModule::CreateInPlaceTarget() const
+{
+    TextureDesc targetDesc = m_pRenderTargetIn->GetDesc();
+    targetDesc.Name        = L"ToneMappingInPlaceTarget";
+
+    DynamicResourcePool::TextureResizeFunction resizeToDisplay = [](TextureDesc& desc, uint32_t displayWidth, uint32_t displayHeight, uint32_t, uint32_t) {
+        desc.Width  = displayWidth;
+        desc.Height = displayHeight;
+    };
+    DynamicResourcePool::TextureResizeFunction resizeToRender = [](TextureDesc& desc, uint32_t, uint32_t, uint32_t renderingWidth, uint32_t renderingHeight) {
+        desc.Width  = renderingWidth;
+        desc.Height = renderingHeight;
+    };
+    const bool inputAtRenderResolution = GetConfig()->GetRenderResourceInformation(m_pRenderTargetIn->GetDesc().Name.c_str()).RenderResolution;
+
+    return GetDynamicResourcePool()->CreateRenderTexture(&targetDesc, inputAtRenderResolution ? resizeToRender : resizeToDisplay);
+}
+
+void ToneMappingRenderModule::CopyToneMappedImageToInput(CommandList* pCmdList) const
+{
+    GPUScopedProfileCapture inPlaceMarker(pCmdList, L"ToneMappingInPlace");
+
+    const ResourceState inputState = m_TransitionRenderTargetIn ? ResourceState::NonPixelShaderResource
+                                                                : ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource;
+    std::array<Barrier, 2u> barriers;
+    barriers[0] = Barrier::Transition(m_pRenderTargetOut->GetResource(),
+        ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource,
+        ResourceState::CopySource);
+    barriers[1] = Barrier::Transition(m_pRenderTargetIn->GetResource(), inputState, ResourceState::CopyDest);
+    ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
+
+    TextureCopyDesc copyDesc(m_pRenderTargetOut->GetResource(), m_pRenderTargetIn->GetResource());
+    CopyTextureRegion(pCmdList, &copyDesc);
+
+    for (Barrier& barrier : barriers)
+        std::swap(barrier.SourceState, barrier.DestState);
+    ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
 }
 
 void ToneMappingRenderModule::SetDoubleBufferedTextureIndex(uint32_t textureIndex)

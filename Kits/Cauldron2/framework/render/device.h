@@ -142,6 +142,11 @@ namespace cauldron
         void SubmitCmdListBatch(std::vector<CommandList*>& cmdLists, CommandQueue queueType, bool isFirstSubmissionOfFrame);
 
         /**
+         * @brief   Submits batch of command lists to the device for execution, and deletes the completed command lists once the batch executed.
+         */
+        void SubmitCmdListBatch(std::vector<CommandList*>& cmdLists, std::vector<CommandList*>& completedCmdLists, CommandQueue queueType, bool isFirstSubmissionOfFrame);
+
+        /**
          * @brief   Gets the current device name.
          */
         const wchar_t* GetDeviceName() const { return m_DeviceName.c_str(); }

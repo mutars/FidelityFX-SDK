@@ -353,6 +353,15 @@ void FSRRenderModule::Init(const json& initData)
     if (initData.is_object() && initData.contains("MipLodBias"))
         m_FixedMipBias = initData["MipLodBias"].get<float>();
 
+    if (initData.is_object() && initData.contains("TransitionUpscalerInputs"))
+        m_TransitionUpscalerInputs = initData["TransitionUpscalerInputs"].get<bool>();
+
+    if (initData.is_object() && initData.contains("FsrMasks") && !initData["FsrMasks"].get<bool>())
+    {
+        m_MaskMode = FSRMaskMode::Disabled;
+        m_UseMask  = false;
+    }
+
     // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, no camera jitter, the scene
     // rendered at the display size), 1 FSR (ffxapi), 2 DLSS (NGX, through ngx_shim.dll). The method the sample starts with, as the
     // UI's "Method" combo sets it. Absent: FSR, as shipped.
@@ -1796,18 +1805,23 @@ DlssUpscaler::QualityMode FSRRenderModule::DlssQuality() const
     }
 }
 
+std::vector<Barrier> FSRRenderModule::UpscalerEvaluateBarriers() const
+{
+    // All cauldron resources come into a render module in a generic read state (ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource).
+    // NGX reads its inputs as non-pixel shader resources and writes its output as an unordered access view
+    const ResourceState readState = ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource;
+    return {Barrier::Transition(m_pTempTexture->GetResource(), readState, ResourceState::NonPixelShaderResource),
+            Barrier::Transition(m_pDepthTarget->GetResource(), readState, ResourceState::NonPixelShaderResource),
+            Barrier::Transition(m_pMotionVectors->GetResource(), readState, ResourceState::NonPixelShaderResource),
+            Barrier::Transition(m_pUpscaleOutput->GetResource(), readState, ResourceState::UnorderedAccess)};
+}
+
 void FSRRenderModule::DispatchDlss(CommandList* pCmdList, const ResolutionInfo& resInfo)
 {
 #if defined(_DX12)
     static bool s_InvertedDepth = GetConfig()->InvertedDepth;
 
-    // All cauldron resources come into a render module in a generic read state (ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource).
-    // NGX reads its inputs as non-pixel shader resources and writes its output as an unordered access view
-    const ResourceState  readState = ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource;
-    std::vector<Barrier> barriers  = {Barrier::Transition(m_pTempTexture->GetResource(), readState, ResourceState::NonPixelShaderResource),
-                                      Barrier::Transition(m_pDepthTarget->GetResource(), readState, ResourceState::NonPixelShaderResource),
-                                      Barrier::Transition(m_pMotionVectors->GetResource(), readState, ResourceState::NonPixelShaderResource),
-                                      Barrier::Transition(m_pUpscaleOutput->GetResource(), readState, ResourceState::UnorderedAccess)};
+    std::vector<Barrier> barriers = UpscalerEvaluateBarriers();
     ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
 
     void* pDX12CmdList = pCmdList->GetImpl()->DX12CmdList();
@@ -1968,17 +1982,26 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
         GPUScopedProfileCapture sampleMarkerUpscaler(pCmdList, L"FFX API FSR Upscaler");
         // FFXAPI
         // All cauldron resources come into a render module in a generic read state (ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource)
+        std::vector<Barrier> evaluateBarriers;
+        if (m_TransitionUpscalerInputs)
+        {
+            evaluateBarriers = UpscalerEvaluateBarriers();
+            ResourceBarrier(pCmdList, static_cast<uint32_t>(evaluateBarriers.size()), evaluateBarriers.data());
+        }
+        const uint32_t inputState  = m_TransitionUpscalerInputs ? FFX_API_RESOURCE_STATE_COMPUTE_READ : FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ;
+        const uint32_t outputState = m_TransitionUpscalerInputs ? FFX_API_RESOURCE_STATE_UNORDERED_ACCESS : FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ;
+
         ffx::DispatchDescUpscale dispatchUpscale{};
 #if defined(_VK)
         dispatchUpscale.commandList = pCmdList->GetImpl()->VKCmdBuffer();
 #else
         dispatchUpscale.commandList = pCmdList->GetImpl()->DX12CmdList();
 #endif
-        dispatchUpscale.color = SDKWrapper::ffxGetResourceApi(m_pTempTexture->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        dispatchUpscale.depth = SDKWrapper::ffxGetResourceApi(m_pDepthTarget->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        dispatchUpscale.motionVectors = SDKWrapper::ffxGetResourceApi(m_pMotionVectors->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        dispatchUpscale.color = SDKWrapper::ffxGetResourceApi(m_pTempTexture->GetResource(), inputState);
+        dispatchUpscale.depth = SDKWrapper::ffxGetResourceApi(m_pDepthTarget->GetResource(), inputState);
+        dispatchUpscale.motionVectors = SDKWrapper::ffxGetResourceApi(m_pMotionVectors->GetResource(), inputState);
         dispatchUpscale.exposure = SDKWrapper::ffxGetResourceApi(nullptr, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        dispatchUpscale.output = SDKWrapper::ffxGetResourceApi(m_pUpscaleOutput->GetResource(), FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        dispatchUpscale.output = SDKWrapper::ffxGetResourceApi(m_pUpscaleOutput->GetResource(), outputState);
 
         if (m_MaskMode != FSRMaskMode::Disabled)
         {
@@ -2031,6 +2054,11 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
         CauldronAssert(ASSERT_CRITICAL, !!retCode, L"Dispatching FSR upscaling failed: %d", (uint32_t)retCode);
         if (m_HistoryResetEvaluates > 0)
             --m_HistoryResetEvaluates;
+
+        for (Barrier& barrier : evaluateBarriers)
+            std::swap(barrier.SourceState, barrier.DestState);
+        if (!evaluateBarriers.empty())
+            ResourceBarrier(pCmdList, static_cast<uint32_t>(evaluateBarriers.size()), evaluateBarriers.data());
     }
 
     if (DlssActive())

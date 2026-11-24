@@ -77,10 +77,15 @@ namespace cauldron
 
     void Device::SubmitCmdListBatch(std::vector<CommandList*>& cmdLists, CommandQueue queueType, bool isFirstSubmissionOfFrame)
     {
+        SubmitCmdListBatch(cmdLists, cmdLists, queueType, isFirstSubmissionOfFrame);
+    }
+
+    void Device::SubmitCmdListBatch(std::vector<CommandList*>& cmdLists, std::vector<CommandList*>& completedCmdLists, CommandQueue queueType, bool isFirstSubmissionOfFrame)
+    {
         uint64_t signalValue = ExecuteCommandLists(cmdLists, queueType, isFirstSubmissionOfFrame, false);
 
         // Asynchronously delete the active command list in the background once it's cleared the graphics queue
-        GPUExecutionPacket* pInflightPacket = new GPUExecutionPacket(cmdLists, signalValue);
+        GPUExecutionPacket* pInflightPacket = new GPUExecutionPacket(completedCmdLists, signalValue);
         Task newTask(std::bind(&Device::DeleteCommandListAsync, this, std::placeholders::_1), reinterpret_cast<void*>(pInflightPacket), nullptr, TaskPriority::High);
         GetTaskManager()->AddTask(newTask);
     }
