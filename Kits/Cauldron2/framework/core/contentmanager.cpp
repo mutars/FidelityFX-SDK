@@ -148,13 +148,16 @@ namespace cauldron
 
     bool ContentManager::StartManagingContent(std::wstring contentName, Texture*& pTextureContent)
     {
+        bool emplaced = false;
+        {
+            // Lock while we are making changes to content as this happens from multiple threads
+            std::lock_guard<std::mutex>    lock(m_ContentChangeMutex);
+            emplaced = m_LoadedTextureContent.emplace(std::make_pair(contentName, pTextureContent)).second;
+        }
+
         // Decrement texture load count
         --m_ActiveTextureLoads;
-
-        // Lock while we are making changes to content as this happens from multiple threads
-        std::lock_guard<std::mutex>    lock(m_ContentChangeMutex);
-        std::pair<std::map<std::wstring, Texture*>::iterator, bool> results = m_LoadedTextureContent.emplace(std::make_pair(contentName, pTextureContent));
-        return results.second;
+        return emplaced;
     }
 
     const Texture* ContentManager::GetTexture(const std::wstring& contentName)
@@ -178,16 +181,19 @@ namespace cauldron
         pContent->pBlock    = pContentBlock;
         pContentBlock       = nullptr;    // Moved
 
+        bool emplaced = false;
+        {
+            // Lock while we are making changes to content as this happens from multiple threads
+            std::lock_guard<std::mutex>    lock(m_ContentChangeMutex);
+            CauldronAssert(ASSERT_ERROR, std::this_thread::get_id() != GetFramework()->MainThreadID() || !GetFramework()->IsRunning(), L"Performance Warning: Using std::map::emplace on the main thread while app is running.");
+            emplaced = m_LoadedContentBlocks.emplace(std::make_pair(contentName, pContent)).second;
+        }
+
         // Decrement content load count (if it was loaded)
         if (loadedContent)
             --m_ActiveContentLoads;
 
-        // Lock while we are making changes to content as this happens from multiple threads
-        std::lock_guard<std::mutex>    lock(m_ContentChangeMutex);
-        CauldronAssert(ASSERT_ERROR, std::this_thread::get_id() != GetFramework()->MainThreadID() || !GetFramework()->IsRunning(), L"Performance Warning: Using std::map::emplace on the main thread while app is running.");
-        std::pair<std::map<std::wstring, Content*>::iterator, bool> results = m_LoadedContentBlocks.emplace(std::make_pair(contentName, pContent));
-
-        return results.second;
+        return emplaced;
     }
 
     void ContentManager::UnloadContent(const std::wstring& contentName)
