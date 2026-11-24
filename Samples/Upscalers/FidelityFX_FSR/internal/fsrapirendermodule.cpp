@@ -363,13 +363,13 @@ void FSRRenderModule::Init(const json& initData)
     }
 
     // foveaed lab switch, from the same override: "UpscaleMethod": 0 Native (no upscaler: no TAA, no camera jitter, the scene
-    // rendered at the display size), 1 FSR (ffxapi), 2 DLSS (NGX, through ngx_shim.dll). The method the sample starts with, as the
-    // UI's "Method" combo sets it. Absent: FSR, as shipped.
+    // rendered at the display size), 1 FSR (ffxapi), 2 DLSS (NGX, through ngx_shim.dll), 3 DLSS through Streamline. The method the
+    // sample starts with, as the UI's "Method" combo sets it. Absent: FSR, as shipped.
     if (initData.is_object() && initData.contains("UpscaleMethod"))
     {
         const int32_t method = initData["UpscaleMethod"].get<int32_t>();
-        CauldronAssert(ASSERT_CRITICAL, method == Upscaler_Native || method == Upscaler_FSRAPI || method == Upscaler_DLSS,
-            L"FSRApiRenderModule UpscaleMethod must be 0 (Native), 1 (FSR) or 2 (DLSS), got %d", method);
+        CauldronAssert(ASSERT_CRITICAL, method == Upscaler_Native || method == Upscaler_FSRAPI || method == Upscaler_DLSS || method == Upscaler_Streamline,
+            L"FSRApiRenderModule UpscaleMethod must be 0 (Native), 1 (FSR), 2 (DLSS) or 3 (DLSS through Streamline), got %d", method);
         m_UiUpscaleMethod = method;
     }
 
@@ -399,6 +399,7 @@ FSRRenderModule::~FSRRenderModule()
 #if defined(_DX12)
     // Shut NGX down while the device is still alive
     m_Dlss.Shutdown(GetDevice()->GetImpl()->DX12Device());
+    m_Streamline.Shutdown();
 #endif // defined(_DX12)
 }
 
@@ -476,7 +477,7 @@ void FSRRenderModule::EnableModule(bool enabled)
                 const uint32_t jitterIndex = forcedPhase >= 0 ? static_cast<uint32_t>(forcedPhase) : walkIndex;
 
                 int32_t jitterPhaseCount;
-                if (m_UpscaleMethod == Upscaler_DLSS)
+                if (m_UpscaleMethod == Upscaler_DLSS || m_UpscaleMethod == Upscaler_Streamline)
                 {
                     jitterPhaseCount = DlssJitterPhaseCount(resInfo);
                     DlssJitterOffset(jitterIndex, jitterPhaseCount, m_JitterX, m_JitterY);
@@ -605,7 +606,7 @@ void FSRRenderModule::InitUI(UISection* pUISection)
         }
         return views;
     };
-    std::vector<const char*> comboOptions = {"Native", "FSR (ffxapi)", "DLSS (NGX)"};
+    std::vector<const char*> comboOptions = {"Native", "FSR (ffxapi)", "DLSS (NGX)", "DLSS (Streamline)"};
     pUISection->RegisterUIElement<UICombo>("Method", (int32_t&)m_UiUpscaleMethod, std::move(comboOptions), [this](int32_t cur, int32_t) { SwitchUpscaler(cur); });
 
     m_UIElements.emplace_back(
@@ -1057,8 +1058,10 @@ void FSRRenderModule::SwitchUpscaler(int32_t newUpscaler)
     // NGX decides the render resolution of DLSS, so it is up before the filter sets the resolution
     if (newUpscaler == Upscaler_DLSS)
         InitDlss();
+    if (newUpscaler == Upscaler_Streamline)
+        InitStreamline();
 
-    // 0 = native, 1 = FFXAPI, 2 = DLSS
+    // 0 = native, 1 = FFXAPI, 2 = DLSS, 3 = DLSS through Streamline
     SetFilter(newUpscaler);
     switch (newUpscaler)
     {
@@ -1075,6 +1078,7 @@ void FSRRenderModule::SwitchUpscaler(int32_t newUpscaler)
         m_EnableMaskOptions = true;
         break;
     case 2:
+    case 3:
         // DLSS anti-aliases the frame itself, and the reactive and composition masks are FSR's
         m_pTAARenderModule->EnableModule(false);
         m_pToneMappingRenderModule->EnableModule(true);
@@ -1668,6 +1672,7 @@ void FSRRenderModule::UpdateFSRContext(bool enabled)
 
         // The DLSS feature is created again at the next evaluate
         m_Dlss.ReleaseFeature();
+        m_StreamlineResized = true;
     }
     
 }
@@ -1773,6 +1778,20 @@ ResolutionInfo FSRRenderModule::UpdateResolution(uint32_t displayWidth, uint32_t
             CAUDRON_LOG_INFO(L"DLSS: quality mode %d renders %ux%u for %ux%u", static_cast<int32_t>(DlssQuality()), info.RenderWidth, info.RenderHeight, info.UpscaleWidth, info.UpscaleHeight);
         }
     }
+    if (m_UpscaleMethod == Upscaler_Streamline)
+    {
+        info.RenderWidth  = info.UpscaleWidth;
+        info.RenderHeight = info.UpscaleHeight;
+        if (StreamlineActive())
+        {
+            if (!m_Streamline.OptimalRenderSize(info.UpscaleWidth, info.UpscaleHeight, DlssQuality(), info.RenderWidth, info.RenderHeight))
+            {
+                m_StreamlineBroken = true;
+                CauldronCritical(L"DLSS through Streamline: Streamline gives no render size for %ux%u at quality mode %d.", info.UpscaleWidth, info.UpscaleHeight, static_cast<int32_t>(DlssQuality()));
+            }
+            CAUDRON_LOG_INFO(L"DLSS through Streamline: quality mode %d renders %ux%u for %ux%u", static_cast<int32_t>(DlssQuality()), info.RenderWidth, info.RenderHeight, info.UpscaleWidth, info.UpscaleHeight);
+        }
+    }
     return info;
 }
 
@@ -1783,6 +1802,16 @@ void FSRRenderModule::InitDlss()
         CauldronWarning(L"DLSS is not available: the scene renders at the upscaled size without an upscaler.");
 #else
     CauldronWarning(L"DLSS runs on DX12 only: the scene renders at the upscaled size without an upscaler.");
+#endif // defined(_DX12)
+}
+
+void FSRRenderModule::InitStreamline()
+{
+#if defined(_DX12)
+    if (!m_Streamline.Init(GetDevice()->GetImpl()->DX12Device()))
+        CauldronWarning(L"DLSS through Streamline is not available: the scene renders at the upscaled size without an upscaler.");
+#else
+    CauldronWarning(L"DLSS through Streamline runs on DX12 only: the scene renders at the upscaled size without an upscaler.");
 #endif // defined(_DX12)
 }
 
@@ -1874,6 +1903,68 @@ void FSRRenderModule::DispatchDlss(CommandList* pCmdList, const ResolutionInfo& 
     ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
 #else
     CauldronCritical(L"DLSS runs on DX12 only.");
+#endif // defined(_DX12)
+}
+
+void FSRRenderModule::DispatchStreamline(CommandList* pCmdList, const ResolutionInfo& resInfo)
+{
+#if defined(_DX12)
+    static bool s_InvertedDepth = GetConfig()->InvertedDepth;
+
+    std::vector<Barrier> barriers = UpscalerEvaluateBarriers();
+    ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
+
+    if (m_StreamlineResized)
+    {
+        m_StreamlineResized = false;
+        RequestHistoryReset(1);
+    }
+
+    const CameraComponent* pCamera    = GetScene()->GetCurrentCamera();
+    const Mat4             viewToClip = pCamera->GetProjection();
+    const Mat4             clipToView = InverseMatrix(viewToClip);
+
+    StreamlineUpscaler::EvaluateDesc evaluateDesc;
+    evaluateDesc.pColor             = DX12ResourceOf(m_pTempTexture);
+    evaluateDesc.pDepth             = DX12ResourceOf(m_pDepthTarget);
+    evaluateDesc.pMotionVectors     = DX12ResourceOf(m_pMotionVectors);
+    evaluateDesc.pOutput            = DX12ResourceOf(m_pUpscaleOutput);
+    evaluateDesc.JitterOffsetX      = -m_JitterX;
+    evaluateDesc.JitterOffsetY      = -m_JitterY;
+    evaluateDesc.MotionVectorScaleX = 1.f;
+    evaluateDesc.MotionVectorScaleY = 1.f;
+    evaluateDesc.RenderWidth        = resInfo.RenderWidth;
+    evaluateDesc.RenderHeight       = resInfo.RenderHeight;
+    evaluateDesc.TargetWidth        = resInfo.UpscaleWidth;
+    evaluateDesc.TargetHeight       = resInfo.UpscaleHeight;
+    evaluateDesc.Quality            = DlssQuality();
+    evaluateDesc.DepthInverted      = s_InvertedDepth;
+    for (uint32_t row = 0; row < 4; ++row)
+    {
+        for (uint32_t column = 0; column < 4; ++column)
+        {
+            evaluateDesc.ViewToClip[row * 4 + column] = viewToClip.getElem(row, column);
+            evaluateDesc.ClipToView[row * 4 + column] = clipToView.getElem(row, column);
+        }
+    }
+    evaluateDesc.CameraNear        = pCamera->GetNearPlane();
+    evaluateDesc.CameraFar         = pCamera->GetFarPlane();
+    evaluateDesc.CameraVerticalFov = pCamera->GetFovY();
+    evaluateDesc.FrameIndex        = static_cast<uint32_t>(GetFramework()->GetFrameID());
+    evaluateDesc.Reset             = m_HistoryResetEvaluates > 0 || m_ResetUpscale || pCamera->WasCameraReset();
+    if (!m_Streamline.Evaluate(pCmdList->GetImpl()->DX12CmdList(), evaluateDesc))
+    {
+        m_StreamlineBroken = true;
+        CauldronCritical(L"DLSS through Streamline: Streamline could not evaluate the feature.");
+    }
+    if (m_HistoryResetEvaluates > 0)
+        --m_HistoryResetEvaluates;
+
+    for (Barrier& barrier : barriers)
+        std::swap(barrier.SourceState, barrier.DestState);
+    ResourceBarrier(pCmdList, static_cast<uint32_t>(barriers.size()), barriers.data());
+#else
+    CauldronCritical(L"DLSS through Streamline runs on DX12 only.");
 #endif // defined(_DX12)
 }
 
@@ -2065,6 +2156,12 @@ void FSRRenderModule::Execute(double deltaTime, CommandList* pCmdList)
     {
         GPUScopedProfileCapture sampleMarkerUpscaler(pCmdList, L"DLSS Upscaler");
         DispatchDlss(pCmdList, resInfo);
+    }
+
+    if (StreamlineActive())
+    {
+        GPUScopedProfileCapture sampleMarkerUpscaler(pCmdList, L"DLSS Upscaler (Streamline)");
+        DispatchStreamline(pCmdList, resInfo);
     }
 
     if (m_pUpscaleOutput != m_pColorTarget && !UpscalerActive())

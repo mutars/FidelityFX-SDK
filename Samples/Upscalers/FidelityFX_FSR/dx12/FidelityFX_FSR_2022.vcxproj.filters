@@ -29,6 +29,9 @@
     <ClCompile Include="..\internal\dlssupscaler.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\internal\streamlineupscaler.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\internal\sample.h">
@@ -44,6 +47,9 @@
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="..\internal\dlssupscaler.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\internal\streamlineupscaler.h">
       <Filter>Source Files</Filter>
     </ClInclude>
   </ItemGroup>

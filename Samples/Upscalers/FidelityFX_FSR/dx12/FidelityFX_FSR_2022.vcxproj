@@ -110,12 +110,14 @@
     <ClCompile Include="..\internal\fsrsettingshandler.cpp" />
     <ClCompile Include="..\internal\main.cpp" />
     <ClCompile Include="..\internal\sample.cpp" />
+    <ClCompile Include="..\internal\streamlineupscaler.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\internal\dlssupscaler.h" />
     <ClInclude Include="..\internal\fsrapirendermodule.h" />
     <ClInclude Include="..\internal\fsrsettingshandler.h" />
     <ClInclude Include="..\internal\sample.h" />
+    <ClInclude Include="..\internal\streamlineupscaler.h" />
     <ClInclude Include="resources\resource.h" />
   </ItemGroup>
   <ItemGroup>

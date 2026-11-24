@@ -34,6 +34,7 @@
 #include <FidelityFX/framegeneration/include/ffx_framegeneration.hpp>
 
 #include "dlssupscaler.h"
+#include "streamlineupscaler.h"
 
 #include <algorithm>
 #include <functional>
@@ -55,6 +56,7 @@ class FSRRenderModule : public cauldron::RenderModule
         Upscaler_Native,
         Upscaler_FSRAPI,
         Upscaler_DLSS,
+        Upscaler_Streamline,
 
     } UpscalerType;
 
@@ -114,15 +116,21 @@ public:
     void ClearReInit() { m_NeedReInit = false; }
 
     /**
-     * @brief   Returns whether the selected upscaler upscales: the FSR API upscaler holding an upscaling context, or DLSS on an adapter that runs it.
+     * @brief   Returns whether the selected upscaler upscales: the FSR API upscaler holding an upscaling context, or DLSS, through NGX or
+     *          Streamline, on an adapter that runs it.
      */
-    bool UpscalerActive() const { return (m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr) || DlssActive(); }
+    bool UpscalerActive() const { return (m_UpscaleMethod == Upscaler_FSRAPI && m_UpscalingContext != nullptr) || DlssActive() || StreamlineActive(); }
 
     /**
      * @brief   Returns whether DLSS is selected and not available: ngx_shim.dll or one of its exports is missing, or NGX runs no DLSS super resolution
-     *          on the adapter. The frame then renders at the upscaled size without an upscaler.
+     *          on the adapter; through Streamline, Streamline runs no DLSS super resolution on the adapter. The frame then renders at the upscaled
+     *          size without an upscaler.
      */
-    bool UpscalerUnsupported() const { return m_UpscaleMethod == Upscaler_DLSS && !m_Dlss.Supported(); }
+    bool UpscalerUnsupported() const
+    {
+        return (m_UpscaleMethod == Upscaler_DLSS && !m_Dlss.Supported())
+               || (m_UpscaleMethod == Upscaler_Streamline && StreamlineUpscaler::Configured() && !m_Streamline.Supported());
+    }
 
     /**
      * @brief   The next evaluates of the upscaler, this many of them, discard its history. The first evaluate after a DLSS feature is created always does.
@@ -315,6 +323,10 @@ private:
     DlssUpscaler::QualityMode DlssQuality() const;
     void                      DispatchDlss(cauldron::CommandList* pCmdList, const cauldron::ResolutionInfo& resInfo);
 
+    void                      InitStreamline();
+    bool                      StreamlineActive() const { return m_UpscaleMethod == Upscaler_Streamline && m_Streamline.Supported() && !m_StreamlineBroken; }
+    void                      DispatchStreamline(cauldron::CommandList* pCmdList, const cauldron::ResolutionInfo& resInfo);
+
     cauldron::UIRenderModule*   m_pUIRenderModule = nullptr;
     cauldron::ResourceView*     m_pRTResourceView = nullptr;
 
@@ -405,6 +417,10 @@ private:
     DlssUpscaler m_Dlss                  = {};
     bool         m_DlssBroken            = false;
     uint32_t     m_HistoryResetEvaluates = 0;
+
+    StreamlineUpscaler m_Streamline          = {};
+    bool               m_StreamlineBroken    = false;
+    bool               m_StreamlineResized   = true;
 
     // Backup UI elements
     std::vector<cauldron::UIElement*> m_UIElements{}; // weak ptr
