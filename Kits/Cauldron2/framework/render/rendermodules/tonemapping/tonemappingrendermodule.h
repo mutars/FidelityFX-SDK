@@ -90,6 +90,7 @@ private:
 
     const cauldron::Texture* m_pRenderTargetIn   = nullptr;
     const cauldron::Texture* m_pRenderTargetOut  = nullptr;
+    const cauldron::RasterView* m_pInPlaceTargetRasterView = nullptr;
     bool                     m_TransitionRenderTargetIn = false;
     const cauldron::Texture* m_pDistortionField[2] = {};
     const cauldron::RasterView* m_pDistortionFieldRasterView[2] = {};

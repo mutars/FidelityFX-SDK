@@ -75,6 +75,8 @@ void ToneMappingRenderModule::Init(const json& initData)
     // Get the proper post tone map color target
     m_pRenderTargetOut = m_InPlace ? CreateInPlaceTarget() : GetFramework()->GetRenderTexture(L"SwapChainProxy");
     CauldronAssert(ASSERT_CRITICAL, m_pRenderTargetOut != nullptr, L"Couldn't find the render target for the tone mapper output");
+    if (m_InPlace)
+        m_pInPlaceTargetRasterView = GetRasterViewAllocator()->RequestRasterView(m_pRenderTargetOut, ViewDimension::Texture2D);
 
     m_pDistortionField[0] = GetFramework()->GetRenderTexture(L"DistortionField0");
     m_pDistortionField[1] = GetFramework()->GetRenderTexture(L"DistortionField1");
@@ -302,6 +304,19 @@ void ToneMappingRenderModule::Execute(double, CommandList* pCmdList)
 
     {
         GPUScopedProfileCapture tonemappingMarker(pCmdList, L"ToneMapping");
+
+        if (m_InPlace && shouldClearRenderTargets)
+        {
+            Barrier barrier = Barrier::Transition(m_pRenderTargetOut->GetResource(),
+                ResourceState::NonPixelShaderResource | ResourceState::PixelShaderResource,
+                ResourceState::RenderTargetResource);
+            ResourceBarrier(pCmdList, 1, &barrier);
+            const float            clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            const ResourceViewInfo viewInfo      = m_pInPlaceTargetRasterView->GetResourceView();
+            ClearRenderTarget(pCmdList, &viewInfo, clearColor);
+            std::swap(barrier.SourceState, barrier.DestState);
+            ResourceBarrier(pCmdList, 1, &barrier);
+        }
 
         // Render modules expect resources coming in/going out to be in a shader read state
         std::array<Barrier, 5u> tonemmaperTransitionBarriers;
