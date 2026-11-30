@@ -195,6 +195,7 @@ namespace cauldron
                 {
                     agsDriverExtensionsDX12_DestroyDevice(m_pAGSContext, m_pDevice, nullptr);
                     agsDeInitialize(m_pAGSContext);
+                    m_pAGSContext = nullptr;
                 }
                 else
                 {
@@ -202,6 +203,7 @@ namespace cauldron
                     if (m_pDevice)
                         m_pDevice->Release();
                 }
+                m_pDevice = nullptr;
 
                 // Need to re-init the device
                 InitDevice();
