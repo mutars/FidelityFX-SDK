@@ -177,7 +177,9 @@ namespace cauldron
         // Set stable power state if requested (only works when Windows Developer Mode is enabled)
         if (pConfig->StablePowerState)
         {
-            if (FAILED(m_pDevice->SetStablePowerState(true)))
+            m_StablePowerStateResult = m_pDevice->SetStablePowerState(true);
+            Log::Write(LOGLEVEL_INFO, L"StablePowerState: ID3D12Device::SetStablePowerState(true) returned 0x%08X.", static_cast<uint32_t>(m_StablePowerStateResult));
+            if (FAILED(m_StablePowerStateResult))
             {
                 // Handle failure / device removal
                 HRESULT reason = m_pDevice->GetDeviceRemovedReason();

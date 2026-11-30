@@ -66,6 +66,8 @@ namespace cauldron
         const AGSContext* GetAGSContext() const { return m_pAGSContext; }
         const AGSGPUInfo* GetAGSGpuInfo() const { return &m_AGSGPUInfo; }
 
+        HRESULT GetStablePowerStateResult() const { return m_StablePowerStateResult; }
+
         void ReleaseCommandAllocator(CommandList* pCmdList);
 
         virtual void GetFeatureInfo(DeviceFeature feature, void* pFeatureInfo) override;
@@ -127,6 +129,7 @@ namespace cauldron
         ID3D12Device* m_pDevice = nullptr;
         AGSContext*   m_pAGSContext = nullptr;
         AGSGPUInfo    m_AGSGPUInfo = {};
+        HRESULT       m_StablePowerStateResult = S_FALSE;
 
         MSComPtr<D3D12MA::Allocator> m_pD3D12Allocator = nullptr;
         MSComPtr<IDXGIAdapter>       m_pAdapter        = nullptr;
